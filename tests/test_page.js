@@ -19,7 +19,7 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   let q = await bar.boundingBox()
   const DAY = q.width / 5
   await p.mouse.move(q.x + q.width - 1, q.y + 9); await p.mouse.down(); await p.mouse.move(q.x + q.width + DAY * 9, q.y + 9, { steps: 6 })
-  assert.match(await p.textContent('#read'), /Site still makes Fri Jan 29, with 2 days to spare.*Moves 1 other task/s)
+  assert.match(await p.textContent('#read'), /Site still makes Fri Jan 29, with 2 working days to spare.*Moves 1 other task/s)
   await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(350)
   assert.equal(await p.evaluate(() => fake.logs.size), n0)
   await p.mouse.move(q.x + q.width - 1, q.y + 9); await p.mouse.down(); await p.mouse.move(q.x + q.width + DAY * 7, q.y + 9, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(100)

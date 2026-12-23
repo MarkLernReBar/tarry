@@ -47,7 +47,7 @@ def story(R):
         put("project", p, {"name": p, "due": day(0, 60), "status": R.choice(["active", "active", "paused"])})
     for _ in range(len(tasks) * 3):
         f = {}
-        for k, v in {"title": "T é " + str(R.random()), "project": R.choice(projects), "status": R.choice(T.STATUS), "owner": R.choice(people + ["p_gone"]), "start": day(), "due": day(), "days": R.choice([0, .5, 1, 2.5, 3, 8]), "left": R.choice([1, .5, 4]),
+        for k, v in {"title": "T é " + str(R.random()), "project": R.choice(projects), "status": R.choice(T.STATUS), "owner": R.choice(people + ["p_gone"]), "start": day(), "due": day(), "days": R.choice([0, .5, 1, 2.5, 3, 8]), "left": R.choice([1, .5, 4]), "lead": R.choice([0, 1, 7, 10.5, 42]),
                      "left_at": day(-9, 1), "after": R.sample(tasks, R.randrange(1, min(4, len(tasks) + 1))), "parent": R.choice(tasks), "prio": R.choice(["high", "low"]), "until": day(), "begun": day(-30, 3), "done_at": day(-30, 1)}.items():
             if R.random() < .3:
                 f[k] = v if R.random() < .93 else R.choice([None, 7, "", [], "2027-02-30", True, {"a": 1}, -1, "todo ", [1], 1e9])

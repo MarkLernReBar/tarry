@@ -23,7 +23,7 @@ Menus move; if theirs looks different, look it up. If the tool's connector is on
 
 ## Bring it in
 
-1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`. Everything under one project: `--project "Name"`.
+1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`; a size in hours is `--map "Its header=hours"`. Everything under one project: `--project "Name"`.
 2. Run it without `--dry-run`. One undo takes it all back out. The same file again adds nothing twice, and it doesn't update what is here already.
 3. Check the counts against theirs. Say what didn't come: attachments, automations and forms are not in these exports, and neither are comments, except monday.com's updates, which arrive as notes. A link that went round in a circle is left out and named: ask which way it really goes. Columns with no field here are kept on each task as `x:`.
 
@@ -31,12 +31,13 @@ Menus move; if theirs looks different, look it up. If the tool's connector is on
 
 An export has due dates but rarely sizes or links, so the forecast can only repeat the dates back. Do this in the same sitting, for the one or two projects that matter most:
 
-1. `T check` shows what is missing. Propose links ("Build waits for design, right?") and sizes for the open tasks, as one list. Write what they confirm.
-2. Then `T why "<project>"` and `T load`. This is the moment they see something their old tool never told them. Lead with it.
-3. Old rubbish: offer to mark finished projects done and to delete tasks long past due that nobody owns. Show the list first.
+1. Look at what the old tool couldn't know. A launch or a deadline is a moment, not a day's work: `days=0`. Parts of a task that already has a size may be inside that size: ask, and set the parts to `days=0` or clear the size. A part with a date holds its parent until that date; `why` says so.
+2. `T check` shows what is missing. Propose links ("Build waits for design, right?") and sizes for the open tasks, as one list. Write what they confirm.
+3. Then `T why "<project>"` and `T load`. This is the moment they see something their old tool never told them. Lead with it.
+4. Old rubbish: offer to mark finished projects done and to delete tasks long past due that nobody owns. Show the list first.
 
 Tell them to run both side by side for a week before cancelling, and to keep the export file.
 
 ## Out
 
-`T export --out plan.csv` writes every task with Asana's column names, plus status, size and forecast, so other tools can read it. The folder itself is plain text and stays theirs.
+`T export --out plan.xlsx` writes an Excel file of every task, with status, size, forecast and comments, for someone who doesn't use this. `--out plan.csv` has the same with Asana's column names, for other tools. The folder itself is plain text and stays theirs.

@@ -15,10 +15,17 @@ HEADS = {  # header, folded -> what it means here
     "parent": "parent task,parent,parent item,parent name", "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for", "blocks": "blocking (dependencies),blocking,blocks", "prio": "priority,importance",
     "skip": "created at,last modified,subitems,creation log,last updated,url,followers,card url,short url",
 }
+HOURS = re.compile(r"^(?:est\w*\.?|effort|planned|size|time|remaining)?[ (]*(?:hrs?|hours)\.?\)?$|^(?:est\w*\.?|effort|size|time)\b.*\b(?:hrs?|hours)\b")
 FIND = {h: k for k, hs in HEADS.items() for h in hs.split(",")}
 DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%"}
 SUBITEMS = {"subitems", "unterelemente", "subelementos", "sous-elements", "sous-éléments"}
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+def means(m, extra, h):
+    """What a column header stands for, or None."""
+    h = m.fold(h)
+    return extra.get(h) or FIND.get(h) or ("hours" if HOURS.match(h) else None)
 
 
 def _cells(z, name, strings, dates):
@@ -93,7 +100,7 @@ def day(s, dmy=False):
 def tables(m, rows, extra, board):
     """Rows under their headers. Copes with monday.com's layout: board name, then per group a title, a header row and items, with subitem tables in between."""
     heads, sub, group, last, out = None, None, None, None, []
-    look = lambda r: [extra.get(m.fold(h)) or FIND.get(m.fold(h)) for h in r]
+    look = lambda r: [means(m, extra, h) for h in r]
 
     def header(r):
         if heads and m.fold(r[0]) not in SUBITEMS:  # monday.com repeats its headers; a task called "To do" under a parent called "Parent" is no header
@@ -128,7 +135,7 @@ def tables(m, rows, extra, board):
         row = {"_group": group, "_board": board}
         for h, v in zip(sub if sub and not r[0] else heads, r):
             if h and v:
-                k = extra.get(m.fold(h)) or FIND.get(m.fold(h)) or "x:" + h.strip()[:60]
+                k = means(m, extra, h) or "x:" + h.strip()[:60]
                 if k not in row:
                     row[k] = v
                 elif k in ("due", "start", "notes", "status"):
@@ -392,8 +399,7 @@ def run(m, P, a):
         i = "n_" + hashlib.sha256((u.get("post id") or u["item id"] + u["update content"]).encode()).hexdigest()[:12]
         if u["item id"] in keys and i not in P.S:
             when = day(u.get("created at"), dmy)
-            head = ", ".join(filter(None, (u.get("user"), when)))
-            P.put("note", i, {"on": keys[u["item id"]]["_id"], "text": ((head + ": " if head else "") + u["update content"])[:20000]}, "import " + os.path.basename(a.file))
+            P.put("note", i, {"on": keys[u["item id"]]["_id"], "text": u["update content"][:20000], **({"said_by": u["user"][:200]} if u.get("user") else {}), **({"said_at": when} if when else {})}, "import " + os.path.basename(a.file))
             noted += 1
     for i in sorted(m.looped(P.S)):  # an export can hold a circle; one link at a time goes until there is none
         while True:

@@ -5,13 +5,13 @@
   const STATUS = ['todo', 'doing', 'waiting', 'done']
   const FIELDS = {
     plan: { name: 's', week: 'week', holidays: 'days', tz: 's' },
-    person: { name: 's', email: 's', role: 's', off: 'ranges' },
+    person: { name: 's', email: 's', role: 's', off: 'ranges', gone: 'd' },
     project: { name: 's', goal: 's', due: 'd', owner: 'id', status: ['active', 'paused', 'done'] },
     task: {
-      title: 's', project: 'id', section: 's', status: STATUS, owner: 'id', start: 'd', due: 'd', days: 'n', left: 'n', left_at: 'd', after: 'ids', parent: 'id',
+      title: 's', project: 'id', section: 's', status: STATUS, owner: 'id', start: 'd', due: 'd', days: 'n', lead: 'n', left: 'n', left_at: 'd', after: 'ids', parent: 'id',
       prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's'
     },
-    note: { on: 'id', text: 's' }
+    note: { on: 'id', text: 's', said_by: 's', said_at: 'd' }
   }
   const NAME = { project: 'name', person: 'name', task: 'title', plan: 'name', note: 'text' }
   const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/
@@ -133,23 +133,28 @@
     function work(i) {
       const t = T.get(i).f, who = t.owner, state = t.status || 'todo', due = num(t.due), start = num(t.start)
       const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), ks = mine.some((k) => st(T.get(k)) !== 'done') ? mine.map((k) => out.get(k)) : []
-      const r = { s: null, f: null, why: 'today', by: null, est: own(t, 'days') || own(t, 'left'), dated: true }
+      const r = { s: null, f: null, why: 'today', by: null, est: own(t, 'days') || own(t, 'left') || own(t, 'lead'), dated: true }
       if (state === 'done') {
         const f = num(t.done_at) === null ? today : num(t.done_at)
         Object.assign(r, { s: Math.min(num(t.begun) === null ? f : num(t.begun), f), f, why: 'done', eff: 0 })
-      } else if (ks.length && !own(t, 'days')) {
+      } else if (ks.length && !own(t, 'days') && !own(t, 'lead')) {
         const last = mine.reduce((a, b) => (out.get(b).f > out.get(a).f ? b : a))
         Object.assign(r, { s: ks.map((k) => k.s).reduce((a, b) => Math.min(a, b)), f: Math.max(max(ks.map((k) => k.f)), today, ...after.get(i).filter((d) => out.has(d) && st(T.get(d)) !== 'done').map((d) => out.get(d).f)), why: 'dep', by: last, eff: 0 })
       } else {
         let n = t.days
         if (n === undefined) n = start !== null && due !== null && start <= due ? Math.max(1, cal.count(start, due, who)) : 1
+        const lead = t.lead ? Math.max(1, Math.ceil(t.lead)) : 0 // time that passes by the calendar, whoever is there
+        if (state !== 'doing' && own(t, 'left')) n = t.left
         if (state === 'doing') {
           let s = num(t.begun), f
           if (s === null || s > today) s = today
           if (own(t, 'left')) {
-            const b = num(t.left_at) === null ? today : num(t.left_at)
+            const b = Math.max(num(t.left_at) === null ? today : num(t.left_at), start || 0)
             f = t.left ? cal.span(b, Math.ceil(t.left), who) : b
             r.eff = t.left
+          } else if (lead) {
+            f = s + lead - 1
+            r.eff = 0
           } else if (!own(t, 'days') && due !== null) {
             f = due
             r.eff = 1
@@ -159,7 +164,7 @@
           }
           Object.assign(r, { s, f: Math.max(f, cal.step(today, who)), why: 'begun' })
         } else {
-          const gap = n ? 1 : 0
+          const gap = n || lead ? 1 : 0
           let s = today, f
           if (start !== null && start > s) { s = start; r.why = 'start' }
           const until = state === 'waiting' ? num(t.until) : null
@@ -167,11 +172,11 @@
           for (const d of [...after.get(i), ...mine])
             if (out.has(d) && st(T.get(d)) !== 'done' && out.get(d).f + gap > s) { s = out.get(d).f + gap; r.why = 'dep'; r.by = d }
           if (due !== null && start === null && !asap) {
-            const b = n ? cal.span(due, Math.ceil(n), who, -1) : due
+            const b = lead ? due - lead + 1 : n ? cal.span(due, Math.ceil(n), who, -1) : due
             if (b > s) { s = b; r.why = 'due'; r.by = null }
           }
-          if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
-          Object.assign(r, { s, f, eff: own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1 })
+          if (lead) { s = cal.step(s); f = s + lead - 1 } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
+          Object.assign(r, { s, f, eff: lead ? 0 : own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1 })
         }
       }
       r.dated = state === 'done' || due !== null || start !== null || r.est || r.why !== 'today' || needs(i).length > 0
@@ -202,11 +207,13 @@
   }
   function spare(S, F, p) {
     const due = num(p.f.due), xs = openIn(S, F, p.id)
-    return due === null || !xs.length ? null : due - xs.reduce((m, t) => Math.max(m, F.get(t.id).soon), -Infinity)
+    if (due === null || !xs.length) return null
+    const end = xs.reduce((m, t) => Math.max(m, F.get(t.id).soon), -Infinity)
+    return end > due ? due - end : calendar(S).count(end + 1, due)
   }
   function chain(F, id) {
-    const path = []
-    while (id && !path.includes(id)) { path.push(id); id = F.get(id).by_soon }
+    const path = [], by = id && F.get(id).why === 'due' ? 'by_soon' : 'by'
+    while (id && !path.includes(id)) { path.push(id); id = F.get(id)[by] }
     return path.reverse()
   }
   function paused(S, t) {
@@ -392,7 +399,7 @@
           const [base, n] = id.split('~'), i = base + '~' + (parseInt(n || '1', 10) + 1)
           if (!S.has(i)) {
             const g = {}
-            for (const n of ['title', 'project', 'section', 'owner', 'days', 'every', 'notes', 'prio', 'parent']) if (own(y.f, n)) g[n] = y.f[n]
+            for (const n of ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent']) if (own(y.f, n)) g[n] = y.f[n]
             put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today)) })
           }
         }

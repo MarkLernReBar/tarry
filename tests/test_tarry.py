@@ -50,7 +50,7 @@ class Forecast(Base):
         self.site()
         self.assertEqual([self.ends(x)["finishes"] for x in ("Copy", "Build", "Go live")], ["2027-01-08", "2027-01-20", "2027-01-29"])
         out = self.ok("set", "Tom", "off+=2027-01-11 to 2027-01-15")
-        self.assertIn("2 days to spare (was 9)", out)
+        self.assertIn("2 working days to spare (was 7)", out)
         self.assertEqual(self.ends("Build")["finishes"], "2027-01-27")
         out = self.ok("set", "plan", "holidays=2027-01-18,2027-01-19,2027-01-20")
         self.assertIn("NOW LATE", out)
@@ -237,7 +237,7 @@ class Moving(Base):
         self.assertIn("5 tasks brought in, with 1 comment", self.ok("import", p))
         S = T.Plan(self.d).S
         self.assertEqual(sorted(T.label(t) for t in T.live(S, "task")), ["Book", "Deposit", "Go live", "Invites", "Venue"])
-        self.assertEqual([n["f"]["text"] for n in T.live(S, "note")], ["Ana Ruiz, 2026-08-12: Deposit due Friday"])
+        self.assertEqual([(n["f"]["said_by"], n["f"]["said_at"], n["f"]["text"]) for n in T.live(S, "note")], [("Ana Ruiz", "2026-08-12", "Deposit due Friday")])
         self.assertEqual((self.ends("Go live")["section"], self.ends("Invites")["section"]), ("Next", "Now"))
         self.assertIn("nothing new", self.ok("import", p))
 
@@ -290,6 +290,67 @@ class Moving(Base):
                    {"do": "task", "set": {"title": "Open", "project": "$p", "days": 0, "after": ["$w"]}})
         self.assertNotIn("no size", self.ok("check") + self.ok("plan"))
         self.assertNotIn("no owner", self.ok("check"))
+
+    def test_calendar_time_passes_when_the_team_is_away(self):
+        self.batch({"do": "project", "as": "p", "set": {"name": "Book", "due": "2027-02-26"}}, {"do": "task", "as": "f", "set": {"title": "Files", "project": "$p", "owner": "Tom", "days": 2}},
+                   {"do": "task", "as": "r", "set": {"title": "Printer", "project": "$p", "owner": "Tom", "lead": "3w", "after": ["$f"]}}, {"do": "task", "set": {"title": "Launch", "project": "$p", "days": 0, "after": ["$r"]}})
+        self.assertEqual(self.ends("Printer")["finishes"], "2027-01-26")
+        self.ok("set", "plan", "holidays=2027-01-11 to 2027-01-15")
+        self.assertEqual((self.ends("Printer")["finishes"], self.ends("Launch")["finishes"]), ("2027-01-26", "2027-01-26"))
+        self.assertIn("3w or", self.no("set", "Printer", "lead=soon").replace("2w", "3w or"))
+
+    def test_resuming_later(self):
+        """So many days left, and not before a day, or not until an answer comes."""
+        self.site()
+        self.ok("set", "Copy", "left=3", "start=2027-01-11")
+        self.assertEqual(self.ends("Copy")["finishes"], "2027-01-13")
+        self.ok("set", "Copy", "status=waiting", "waiting_on=the client", "until=2027-01-18", "left=2")
+        self.assertEqual(self.ends("Copy")["finishes"], "2027-01-19")
+
+    def test_why_names_a_date_that_only_sits_there(self):
+        self.batch({"do": "project", "as": "p", "set": {"name": "Shop", "due": "2027-01-15"}}, {"do": "task", "as": "c", "set": {"title": "Checkout", "project": "$p", "due": "2027-01-20"}}, {"do": "task", "set": {"title": "Launch", "project": "$p", "days": 0, "due": "2027-01-15", "after": ["$c"]}})
+        out = self.ok("why", "Shop")
+        self.assertIn("Launch finishes Wed Jan 20 because", out)
+        self.assertIn("'Checkout' sits at its promised date but could be done sooner", out)
+
+    def test_someone_leaves(self):
+        self.site()
+        self.assertIn("need someone; until then the forecast assumes a replacement at the same pace: Build", self.ok("set", "Tom", "gone=2027-01-15"))
+        self.assertIn("LEAVING: Tom Adeyemi", self.ok("today"))
+        self.assertIn("still with Tom Adeyemi after their last day", self.ok("check"))
+        self.ok("set", "Build", "owner=Priya")
+        self.assertNotIn("LEAVING", self.ok("today"))
+
+    def test_what_leaves_the_house(self):
+        self.site()
+        self.ok("note", "Build", "INTERNAL: undercharging")
+        self.assertNotIn("INTERNAL", self.ok("report", "Site", "--since", "-7d", "--no-notes"))
+        p = os.path.join(self.tmp.name, "c.html")
+        self.no("view", "--outside", "--out", p)
+        self.ok("set", "Copy", "x:Budget=900", "notes=private words")
+        self.ok("view", "Site", "--outside", "--out", p)
+        with open(p, encoding="utf-8") as f:
+            sent = f.read().split("window.TARRY_VIEW=")[1].split("</script>")[0]
+        for x in ("Priya", "Tom", "INTERNAL", "private words", "900", "Fernhill", "priya@"):
+            self.assertNotIn(x, sent)
+        self.assertIn("Go live", sent)
+
+    def test_excel_out_and_back(self):
+        self.site()
+        self.ok("set", "Copy", "notes==1+1 <b>", "x:Status=In review")
+        self.ok("note", "Copy", "Nearly there")
+        c, x, d2 = os.path.join(self.tmp.name, "o.csv"), os.path.join(self.tmp.name, "o.xlsx"), os.path.join(self.tmp.name, "two")
+        self.ok("export", "--out", c)
+        with open(c, encoding="utf-8-sig", newline="") as f:
+            rows = list(__import__("csv").reader(f))
+        self.assertEqual(len(set(rows[0])), len(rows[0]))
+        self.assertNotIn("'", rows[1] + rows[2])
+        self.assertIn("'=1+1 <b>", rows[1])
+        self.ok("export", "--out", x)
+        self.ok("init", d=d2)
+        self.ok("import", x, d=d2)
+        a, b = (sorted((t["title"], t["finishes"], t.get("days"), t.get("notes")) for t in json.loads(self.ok("plan", "--json", d=d))["tasks"]) for d in (self.d, d2))
+        self.assertEqual(a, b)
 
     def test_two_people_make_a_circle(self):
         """Each half is fine alone. Together it is said out loud, and everything about those tasks can still be changed."""

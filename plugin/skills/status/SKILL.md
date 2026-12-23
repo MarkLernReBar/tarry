@@ -16,7 +16,7 @@ description: >
 
 ## A status report
 
-`T report "<project>" --since -7d`. It compares the plan with itself a week ago, from the log: done, added, dropped, promises that were moved, and where the forecast was then and is now. Nobody has to remember anything.
+`T report "<project>" --since -7d`, with `--no-notes` when it goes outside the team. It compares the plan with itself a week ago, from the log: done, added, dropped, promises that were moved, and where the forecast was then and is now. Nobody has to remember anything.
 
 Write it for the person who will read it, a client or a boss, in under 150 words:
 
@@ -26,7 +26,7 @@ Write it for the person who will read it, a client or a boss, in under 150 words
 4. **What is next.**
 
 Say it as it is. If the finish moved past the promise, it says so in the first line, even if the week went well. If a promise was quietly moved, mention it to the user before it goes out. No percentages of completion: tasks aren't equal. Say when a forecast rests on sizes nobody gave.
-Leave out names and internal notes when it goes outside the team. Give it as text to send, or a draft in their mail or chat tool if they ask. Never send it yourself.
+Leave out names and internal notes when it goes outside the team. If they want something to look at with it, `T view "<project>" --outside` writes a page fit for a client. A forecast in a client's hands reads as a promise: give them the dates you would stand behind. Give it as text to send, or a draft in their mail or chat tool if they ask. Never send it yourself.
 
 ## Stand-up or check-in
 
