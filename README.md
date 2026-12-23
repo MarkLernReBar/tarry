@@ -2,6 +2,17 @@
 
 Project plans that work out their own dates. A free plugin that lives in Claude. **[What it does and what it doesn't](plugin/README.md)**
 
+![Dragging one task: the project lands four days after its promise, and the three tasks it moves are named](plugin/docs/timeline.png)
+
+In Claude Code:
+
+```
+/plugin marketplace add MarkLernReBar/tarry
+/plugin install tarry@tarry
+```
+
+Then say **"plan this project"**. It is a free beta: [what isn't proven yet](plugin/README.md#this-is-a-beta).
+
 | Folder | |
 |---|---|
 | `plugin` | The plugin. This is all that gets installed |

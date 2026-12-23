@@ -27,7 +27,7 @@ In most project tools a due date is something a person types and then forgets to
 
 ## Install
 
-It isn't published yet. When it is, this is how it will be installed in Claude Code:
+In Claude Code:
 
 ```
 /plugin marketplace add MarkLernReBar/tarry
@@ -44,6 +44,17 @@ It needs Python 3.8 or later and nothing else. Then say **"plan this project"** 
 | `import` | Moving in from Asana, monday.com, Trello or a spreadsheet, and out |
 | `live` | The team's page |
 | `grow` | Notifications, forms, time tracking: the right tool, tied in |
+
+## This is a beta
+
+It works on made-up projects, by the author's tests and by a Claude that had never seen it. Nobody has run a real one on it yet. In particular, these are not proven:
+
+- **A file exported from a real Asana, monday.com or Trello account.** The import follows the layouts those tools are known to write. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
+- **Two people on the live page from two accounts.** Tested with two copies of the page passing each other's changes.
+- **The box on the page** where you say what changed, with Claude answering for real, and a status note running on a schedule by itself.
+- **Windows.**
+
+If something breaks, [open an issue](https://github.com/MarkLernReBar/tarry/issues) with what you said and what came back. Leave out anything private.
 
 ## How it works
 
