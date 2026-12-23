@@ -1,0 +1,98 @@
+"""The live page and the script must give the same answer about every plan. Needs Node; skipped without it."""
+import json, os, random, shutil, subprocess, sys, unittest
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import tarry as T
+
+JS = """const H=require(%s),fs=require('fs');const out=[];for(const x of JSON.parse(fs.readFileSync(0))){const S=H.replay(x.events),F=H.forecast(S,x.today),b=H.brief(S,F,x.today,x.me);
+const r={state:Object.fromEntries([...S].map(([i,v])=>[i,v.f])),F:Object.fromEntries(F),ends:H.live(S,'project').map(p=>[p.id,...H.projectEnd(S,F,p.id),H.spare(S,F,p)]),load:[...H.loads(S,F,x.today)].map(([i,w])=>[i,w.map(y=>[y.week,Math.round(y.work*1e6)/1e6,y.room,y.tasks,y.guessed])]),
+brief:Object.fromEntries(Object.entries(b).map(([k,v])=>[k,k==='down'?Object.fromEntries(v):v.map(t=>t.id)])),chains:H.live(S,'task').map(t=>H.chain(F,t.id)),loops:H.live(S,'task').map(t=>H.loop(S,t.id)),next:(x.next||[]).map(n=>H.nextDate(...n))};out.push(r)}
+console.log(JSON.stringify(out))"""
+
+
+def node(cases):
+    r = subprocess.run(["node", "-e", JS % json.dumps(os.path.join(ROOT, "app", "core.js"))], input=json.dumps(cases), capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return json.loads(r.stdout)
+
+
+def py(x):
+    events = sorted([e for e in x["events"] if T.sound(e)], key=lambda e: (e["t"], e["tx"], e["n"]))
+    P = T.Plan.__new__(T.Plan)
+    P.S, P.today = T.replay(events), x["today"]
+    F = T.forecast(P.S, P.today)
+    b = T.brief(P, F, x["me"])
+    return {"state": {i: v["f"] for i, v in P.S.items()}, "F": F, "ends": [[p["id"], *T.project_end(P.S, F, p["id"]), T.spare(P.S, F, p)] for p in T.live(P.S, "project")],
+            "load": [[i, [[w["week"], round(w["work"], 6), w["room"], w["tasks"], w["guessed"]] for w in ws]] for i, ws in T.loads(P.S, F, P.today).items()],
+            "brief": {k: v if k == "down" else [t["id"] for t in v] for k, v in b.items()}, "chains": [T.chain(P.S, F, t["id"]) for t in T.live(P.S, "task")], "loops": [bool(T.loop(P.S, t["id"])) for t in T.live(P.S, "task")],
+            "next": [T.next_date(*n) for n in x.get("next", [])]}
+
+
+def story(R):
+    """A plan nobody would write by hand: loops, junk values, deletions, people away, clocks out of order."""
+    today = T.num("2027-01-04") + R.randrange(400)
+    day = lambda a=-20, b=50: T.iso(today + R.randrange(a, b))
+    people, projects, tasks = ["p_%d" % i for i in range(4)], ["pr_1", "pr_2"], ["t_%02d" % i for i in range(R.randrange(3, 26))]
+    es = []
+
+    def put(k, i, f):
+        n = len(es)
+        es.append({"t": "2027-01-%02dT%02d:00:00.%06dZ" % (R.randrange(1, 5), R.randrange(24), R.randrange(3)), "w": "a", "tx": "x%d" % (n // 2), "n": n, "k": k, "id": i, "f": f})
+    put("plan", "plan", {"name": "x", **({"week": R.choice([[0, 1, 2, 3], [6, 0, 1, 2, 3], [2]])} if R.random() < .3 else {}), "holidays": [day(0, 30) for _ in range(3)]})
+    for p in people:
+        a = R.randrange(0, 30)
+        put("person", p, {"name": p, **({"off": [[T.iso(today + a), T.iso(today + a + R.randrange(9))]]} if R.random() < .5 else {})})
+    for p in projects:
+        put("project", p, {"name": p, "due": day(0, 60), "status": R.choice(["active", "active", "paused"])})
+    for _ in range(len(tasks) * 3):
+        f = {}
+        for k, v in {"title": "T é " + str(R.random()), "project": R.choice(projects), "status": R.choice(T.STATUS), "owner": R.choice(people + ["p_gone"]), "start": day(), "due": day(), "days": R.choice([0, .5, 1, 2.5, 3, 8]), "left": R.choice([1, .5, 4]),
+                     "left_at": day(-9, 1), "after": R.sample(tasks, R.randrange(1, min(4, len(tasks) + 1))), "parent": R.choice(tasks), "prio": R.choice(["high", "low"]), "until": day(), "begun": day(-30, 3), "done_at": day(-30, 1)}.items():
+            if R.random() < .3:
+                f[k] = v if R.random() < .93 else R.choice([None, 7, "", [], "2027-02-30", True, {"a": 1}, -1, "todo ", [1], 1e9])
+        if R.random() < .06:
+            f["deleted"] = R.choice([True, False])
+        put("task", R.choice(tasks), f)
+    if R.random() < .2:
+        es.append(R.choice([None, 5, {"t": "x"}, dict(es[0], k="zzz"), dict(es[0], n=-1), dict(es[0], t="2027-01-01")]))
+    return {"events": es, "today": today, "me": R.choice([None] + people), "next": [[R.choice(["1d", "3d", "1w", "2w", "1m", "3m", "12m"]), R.choice([None, today + R.randrange(-90, 90)]), today] for _ in range(6)]}
+
+
+@unittest.skipUnless(shutil.which("node"), "Node not installed")
+class Agree(unittest.TestCase):
+    maxDiff = 3000
+
+    def test_random_plans(self):
+        R = random.Random(11)
+        cases = [story(R) for _ in range(600)]
+        loops = 0
+        for x, js in zip(cases, node(cases)):
+            want = json.loads(json.dumps(py(x)))
+            for k in want:
+                self.assertEqual(js[k], want[k], k)
+            S = T.replay(sorted([e for e in x["events"] if T.sound(e)], key=lambda e: (e["t"], e["tx"], e["n"])))
+            self.assertTrue({t["id"] for t in T.live(S, "task") if T.loop(S, t["id"])} <= T.looped(S))
+            loops += any(want["loops"])
+        self.assertGreater(loops, 20)
+
+    def test_page_changes_read_back(self):
+        js = """const H=require(%s);const today=H.num('2027-01-04');let ev=[];const go=(s,w='me')=>{const c=H.change(ev,s,w,today);ev.push(...c.events);return c};
+        go([{do:'person',as:'a',set:{name:'Ana'}},{do:'project',as:'p',set:{name:'Site',due:'2027-02-01'}},{do:'task',as:'x',set:{title:'One',project:'$p',owner:'$a',days:3}},{do:'task',set:{title:'Two',project:'$p',after:['$x'],every:'1w',due:'2027-01-15'}}]);
+        const S=()=>H.replay(ev),id=n=>H.live(S(),'task').find(t=>t.f.title===n).id;const bad=[];
+        for(const s of [[{do:'set',ref:id('One'),set:{after:[id('Two')]}}],[{do:'set',ref:'nope',set:{title:'x'}}],[{do:'set',ref:id('One'),set:{due:'2027-02-30'}}],[{do:'zap'}],[{do:'set',ref:id('One'),set:{after:[id('One')]}}]])try{go(s);bad.push(s)}catch(e){if(!(e instanceof H.Stop))throw e}
+        const c=go([{do:'done',ref:id('Two')}]);const two=H.live(S(),'task').filter(t=>t.f.title==='Two').map(t=>[t.id.split('~')[1]||'',t.f.status||'',t.f.due]);
+        ev.push(...H.undo(ev,c.tx,'me').events);const back=H.live(S(),'task').filter(t=>t.f.title==='Two').length;
+        console.log(JSON.stringify({bad,two,back,ev}))""" % json.dumps(os.path.join(ROOT, "app", "core.js"))
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        o = json.loads(r.stdout)
+        self.assertEqual(o["bad"], [])
+        self.assertEqual(o["two"], [["", "done", "2027-01-15"], ["2", "", "2027-01-22"]])
+        self.assertEqual(o["back"], 1)
+        self.assertTrue(all(T.sound(e) for e in o["ev"]))
+        self.assertEqual([e["t"] for e in o["ev"]], sorted(e["t"] for e in o["ev"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,42 @@
+---
+name: import
+description: >
+  Moves projects into Tarry from Asana, monday.com, Trello, Microsoft Planner, Notion, ClickUp or any spreadsheet, and gets data back out. Use when the user
+  says "move off Asana", "replace Monday", "import my board", "here's my export", "load this spreadsheet of tasks", "bring in my Trello", "export the plan", "give me this as a spreadsheet".
+---
+
+# Import
+
+`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>`. No plan yet: `T init --name "<Team>"` first.
+
+## Get the export
+
+| From | How |
+|---|---|
+| Asana | In the project: the arrow by its name, Export/Print, CSV. One file per project |
+| monday.com | In the board: the three dots, More actions, Export board to Excel. Tick subitems |
+| Trello | Board menu, Print, export, and share, Export as JSON |
+| Anything else | CSV or Excel with a header row |
+
+Menus move; if theirs looks different, look it up. If the tool's connector is on, you can read the tasks through it instead: save what it returns to files and turn it into a CSV with the headers
+`Name, Section, Assignee, Assignee Email, Start Date, Due Date, Status, Completed At, Days, Projects, Parent task, Blocked By (Dependencies), Notes`. Only read from it.
+
+## Bring it in
+
+1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`. Everything under one project: `--project "Name"`.
+2. Run it without `--dry-run`. One undo takes it all back out. The same file again adds nothing twice, and it doesn't update what is here already.
+3. Check the counts against theirs. Say what didn't come: comments, attachments, automations and forms are not in these exports. Columns with no field here are kept on each task as `x:`.
+
+## Make it worth the move
+
+An export has due dates but rarely sizes or links, so the forecast can only repeat the dates back. Do this in the same sitting, for the one or two projects that matter most:
+
+1. `T check` shows what is missing. Propose links ("Build waits for design, right?") and sizes for the open tasks, as one list. Write what they confirm.
+2. Then `T why "<project>"` and `T load`. This is the moment they see something their old tool never told them. Lead with it.
+3. Old rubbish: offer to mark finished projects done and to delete tasks long past due that nobody owns. Show the list first.
+
+Tell them to run both side by side for a week before cancelling, and to keep the export file.
+
+## Out
+
+`T export --out plan.csv` writes every task with Asana's column names, plus status, size and forecast, so other tools can read it. The folder itself is plain text and stays theirs.

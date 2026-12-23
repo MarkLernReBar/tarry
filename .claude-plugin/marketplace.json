@@ -1,0 +1,6 @@
+{
+  "name": "tarry",
+  "owner": { "name": "Mark Lerner" },
+  "description": "Project plans that work out their own dates.",
+  "plugins": [{ "name": "tarry", "source": "./plugin", "description": "Project plans that work out their own dates. Say what changed, and see what else moves and which promises break. Free." }]
+}

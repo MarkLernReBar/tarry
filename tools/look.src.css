@@ -1,0 +1,18 @@
+/* Tarry's look, shared by the live page and every view you send. A cousin of Horseman's.
+   Night: the band on top, and anything that floats. Paper: where the work is.
+   Ember: only what is late, or the one thing to press. An open ring is a promise; a filled one is where the work will really land.
+   Typefaces: Libre Caslon Condensed and Instrument Sans, both under the SIL Open Font License 1.1. */
+:root{color-scheme:light;--night:#0b1418;--night2:#15232a;--bone:#edf2f1;--mist:#94a7ab;--seam:#263a42;--ember:#ff7f45;
+--bg:#f7f9f8;--raise:#fff;--sunk:#e9eeed;--ink:#13201f;--dim:#5a6b6b;--line:#d9e1df;--edge:#7f9191;--hot:#b43c0b;--bar:#2f6673;--bar2:#a9c4c8;--good:#1f7a5c;
+--display:"Tarry Display","Iowan Old Style",Georgia,serif;--text:"Tarry Text",system-ui,-apple-system,"Segoe UI",sans-serif;--r:7px;--mark:__MARK__}
+@media(prefers-color-scheme:dark){:root:where(:not([data-theme=light])){color-scheme:dark;--bg:#101a1e;--raise:#18262b;--sunk:#16242a;--ink:#e6eeec;--dim:#97aaab;--line:#26373d;--edge:#6a7f83;--hot:#ff9466;--bar:#5d9fae;--bar2:#33525a;--good:#58c39c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101a1e;--raise:#18262b;--sunk:#16242a;--ink:#e6eeec;--dim:#97aaab;--line:#26373d;--edge:#6a7f83;--hot:#ff9466;--bar:#5d9fae;--bar2:#33525a;--good:#58c39c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 var(--text);overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+h1,h2,h3{font-family:var(--display);font-weight:500;margin:0;letter-spacing:-.006em;overflow-wrap:anywhere}
+h1{font-size:46px;line-height:1.02;text-wrap:balance}h2{font-size:25px;line-height:1.15}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}.nite :focus-visible,header :focus-visible{outline-color:var(--ember)}
+.nite{background:var(--night);color:var(--bone);border:0;box-shadow:0 0 0 1px var(--seam),0 14px 40px rgb(8 16 20/.3)}
+@media(max-width:760px){h1{font-size:34px}h2{font-size:22px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

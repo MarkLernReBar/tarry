@@ -1,0 +1,9 @@
+{
+  "name": "tarry",
+  "displayName": "Tarry",
+  "version": "0.1.0",
+  "description": "Project plans that work out their own dates. Say what changed, and see what else moves and which promises break. A live timeline, board and workload for your team. Moves in from Asana, monday.com and Trello. No seats. Free.",
+  "author": { "name": "Mark Lerner" },
+  "license": "MIT",
+  "keywords": ["project-management", "tasks", "timeline", "gantt", "planning", "team", "workload", "dependencies", "asana", "monday"]
+}

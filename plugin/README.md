@@ -1,0 +1,64 @@
+# Tarry
+
+**Project plans that work out their own dates.** Free, and it lives in Claude.
+
+In most project tools a due date is something a person types and then forgets to move. In Tarry a due date is a promise, and the finish is arithmetic: the size of the work, what waits for what, who is away. Change one thing and it tells you what else moves, and which promise just broke.
+
+> "Here's the proposal. Plan it."
+>
+> "Design needs three more days, and Tom is off the week of the 18th."
+>
+> "Why is launch late? What would get it back?"
+>
+> "Write Friday's update for the client."
+
+![Dragging one task: the project lands four days after its promise, and the three tasks it moves are named](docs/timeline.png)
+
+## What it does
+
+- **Tells you what a delay costs, when it happens.** Every change says which tasks move, where the project lands now and how much room is left.
+- **Knows why.** Ask why a date is what it is and get the exact chain behind it. Everything else can slip.
+- **What-ifs.** Try a change, see the damage, save nothing.
+- **Sees too much work coming.** Days of work against days there, per person, per week, with time off and holidays counted.
+- **Writes the status report from the record.** Where the forecast stood last week, where it is now, what got done, which promise was quietly moved. Nobody fills anything in.
+- **One live page for the team.** Today's list, a timeline you drag, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
+- **Moves in.** Asana, monday.com, Trello or any spreadsheet. And out again, as a spreadsheet or plain text.
+
+## Install
+
+It isn't published yet. When it is, this is how it will be installed in Claude Code:
+
+```
+/plugin marketplace add MarkLernReBar/tarry
+/plugin install tarry@tarry
+```
+
+It needs Python 3.8 or later and nothing else. Then say **"plan this project"** with whatever you have, or **"import my Asana export"**.
+
+| Skill | For |
+|---|---|
+| `start` | A first plan from a brief, notes or a sentence |
+| `plan` | Every day: add, change, what-if, why, undo |
+| `status` | My day, status reports, chasing, all on a schedule if you want |
+| `import` | Moving in from Asana, monday.com, Trello or a spreadsheet, and out |
+| `live` | The team's page |
+| `grow` | Notifications, forms, time tracking: the right tool, tied in |
+
+## How it works
+
+A plan is a folder of text you own, or a private live page in your Claude account, or both kept in step. Every change is one line in a log that is only ever added to. That gives you history, undo, and two people working at once without a server. The forecast is worked out from the log each time by a script, not by an AI's sense of dates, and the page and the script are tested against each other to give the same answer.
+
+## What it doesn't do
+
+- **No notifications of its own.** A scheduled brief in Claude can do that job, or a connector for your chat tool.
+- **No per-person permissions.** Everyone who can use the plan sees all of it.
+- **Four statuses**: to do, doing, waiting, done. An import keeps your own as text.
+- **It doesn't move work around by itself** when someone has too much. It shows you, and tries what you suggest.
+- **A forecast is as good as its sizes.** A task without one counts as a day, and it says how many do.
+- **The live page needs** a Claude plan and app that can publish artifacts with a database, and teammates who can open them.
+
+## Your data
+
+The scripts make no network connections, read no passwords and send nothing anywhere. There is no Tarry server or account. What Claude reads from your plan goes to Claude, as with anything you show it. The live page and its data sit in your Claude account.
+
+MIT license. Libre Caslon Condensed and Instrument Sans are included under the SIL Open Font License. Not affiliated with any of the products named here.
