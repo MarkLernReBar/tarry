@@ -17,6 +17,7 @@ HEADS = {  # header, folded -> what it means here
 }
 FIND = {h: k for k, hs in HEADS.items() for h in hs.split(",")}
 DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%"}
+SUBITEMS = {"subitems", "unterelemente", "subelementos", "sous-elements", "sous-éléments"}
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 
 
@@ -62,7 +63,8 @@ def xlsx(m, path):
             own = {int(f.get("numFmtId")) for f in st.iter(ns + "numFmt") if re.search(r"[dy]", re.sub(r'"[^"]*"|\[[^\]]*\]', "", f.get("formatCode") or "").lower())}
             xfs = st.find(ns + "cellXfs")
             dates = {i for i, x in enumerate(xfs if xfs is not None else ()) if int(x.get("numFmtId") or 0) in own | set(range(14, 18)) | {22}}
-        return [r for n in sorted(x for x in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", x)) for r in list(_cells(z, n, strings, dates)) + [[]]]
+        names = [x for x in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", x)]
+        return [list(_cells(z, n, strings, dates)) for n in sorted(names, key=lambda x: int(re.search(r"\d+", x)[0]))]
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, IndexError) as e:
         raise m.Stop("That Excel file couldn't be read (%s). Save it as CSV and try that." % e)
 
@@ -72,7 +74,7 @@ def day(s, dmy=False):
     s = str(s or "").strip()
     a = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})", s)
     b = re.match(r"^(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b", s)
-    c = re.match(r"^(?:\w{3},? )?(\d{1,2}) ([A-Za-z]{3})[a-z]*,? (\d{4})", s)
+    c = re.match(r"^(?:\w{3},? )?(\d{1,2})[ /-]([A-Za-z]{3})[a-z]*,?[ /-](\d{4})", s)
     d = re.match(r"^(?:\w{3},? )?([A-Za-z]{3})[a-z]* (\d{1,2}),? (\d{4})", s)
     try:
         if a:
@@ -94,6 +96,9 @@ def tables(m, rows, extra, board):
     look = lambda r: [extra.get(m.fold(h)) or FIND.get(m.fold(h)) for h in r]
 
     def header(r):
+        if heads and m.fold(r[0]) not in SUBITEMS:  # monday.com repeats its headers; a task called "To do" under a parent called "Parent" is no header
+            old = {m.fold(h) for h in heads if h}
+            return m.fold(r[0]) == m.fold(heads[0]) and 2 * sum(m.fold(x) in old for x in r if x) > len(old)
         k = look(r)
         return "title" in k and len(set(filter(None, k))) >= 2 and len([x for x in r if x]) >= 2
     plain = None
@@ -103,7 +108,7 @@ def tables(m, rows, extra, board):
             sub = None
             continue
         if header(r):
-            if m.fold(r[0]) == "subitems" and heads:
+            if m.fold(r[0]) in SUBITEMS and heads:
                 sub = r
             else:
                 heads, sub = r, None
@@ -137,6 +142,34 @@ def tables(m, rows, extra, board):
     # group titles that were read as tasks: they name the group of what comes after
     groups = {x["_group"] for x in out if not x.get("_maybe")}
     return [x for x in out if not (x.get("_maybe") and x["title"] in groups)]
+
+
+def workbook(m, sheets, extra):
+    """Every sheet that holds tasks. monday.com puts the comments on a sheet of their own, one row each."""
+    out, says, skipped = [], [], 0
+    for n, rows in enumerate(sheets):
+        at = next((i for i, r in enumerate(rows[:5]) if {"item id", "update content"} <= {m.fold(x) for x in r}), None)
+        if at is not None:
+            cols = [m.fold(h) for h in rows[at]]
+            for r in rows[at + 1:]:
+                u = {h: v for h, v in zip(cols, r) if v}
+                if u.get("item id") and u.get("update content"):
+                    says.append(u)
+            continue
+        xs = tables(m, rows, extra, None)
+        if n and xs and not any(x.get(k) for x in xs for k in ("due", "start", "status", "days", "hours", "done_at", "_under", "after")):
+            skipped += 1  # a list of people or a lookup, not work
+            continue
+        out += xs
+    return out, says, skipped
+
+
+def home_project(rows):
+    """The project the export was made from. Asana lists every project a task is in, in any order, and names can hold commas: the one all rows share is it."""
+    xs = {str(r["project"]).strip() for r in rows if r.get("project")}
+    tight = lambda x: "," + re.sub(r", +", ",", x) + ","
+    shared = [x for x in xs if all(tight(x) in tight(y) for y in xs)]
+    return max(shared, key=len) if shared else None
 
 
 def trello(m, d):
@@ -189,7 +222,8 @@ def rows_of(m, path, extra):
     if not os.path.isfile(path):
         raise m.Stop("There is no file %s" % path)
     if path.lower().endswith((".xlsx", ".xlsm")):
-        return tables(m, xlsx(m, path), extra, None), "Excel", name
+        rows, says, skipped = workbook(m, xlsx(m, path), extra)
+        return rows, "Excel", name, says, skipped
     with open(path, "rb") as f:
         raw = f.read()
     text = raw.decode("utf-8-sig") if not raw.startswith((b"\xff\xfe", b"\xfe\xff")) and _utf8(raw) else raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "cp1252", "replace")
@@ -199,10 +233,10 @@ def rows_of(m, path, extra):
         except ValueError as e:
             raise m.Stop("That JSON is damaged: %s" % e)
         if isinstance(d, dict) and isinstance(d.get("cards"), list) and isinstance(d.get("lists"), list):
-            return trello(m, d), "Trello", d.get("name") or name
+            return trello(m, d), "Trello", d.get("name") or name, [], 0
         xs = d.get("data") if isinstance(d, dict) else d
         if isinstance(xs, list) and xs and all(isinstance(x, dict) and "gid" in x for x in xs):
-            return asana(m, xs), "Asana", name
+            return asana(m, xs), "Asana", name, [], 0
         raise m.Stop("That JSON isn't an Asana or Trello export. A CSV or Excel export will work.")
     try:
         d = csv.Sniffer().sniff(text[:20000].split("\n")[0], ",;\t|").delimiter
@@ -211,7 +245,7 @@ def rows_of(m, path, extra):
     csv.field_size_limit(10 ** 8)
     rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text, newline=""), delimiter=d)]
     out = tables(m, rows, extra, None)
-    return out, "Asana" if any("key" in r and "_group" in r for r in out) and "Section/Column" in text[:2000] else "table", name
+    return out, "Asana" if any("key" in r and "_group" in r for r in out) and "Section/Column" in text[:2000] else "table", name, [], 0
 
 
 def _utf8(raw):
@@ -235,7 +269,7 @@ def run(m, P, a):
         if not eq or v not in HEADS and not v.startswith("x:"):
             raise m.Stop('--map takes "Column name=field"; fields are %s, or x:Anything' % ", ".join(HEADS))
         extra[m.fold(k)] = v
-    rows, kind, name = rows_of(m, a.file, extra)
+    rows, kind, name, says, skipped = rows_of(m, a.file, extra)
     if not rows:
         raise m.Stop("No tasks found. The file needs a header row with a name column (Name, Task or Title) and at least one more. If yours is called something else: --map \"Its name=title\"")
     slashed = [re.match(r"^(\d{1,2})[/.](\d{1,2})[/.]\d{4}", str(r.get(k) or "")) for r in rows for k in ("due", "start", "done_at")]
@@ -244,9 +278,11 @@ def run(m, P, a):
     unsure = slashed and not dmy and not any(int(x[2]) > 12 for x in slashed)
     named = {m.fold(r["title"]): r for r in rows if r.get("project")}
 
+    common = home_project(rows)
+
     def board(r, hops=0):  # a subtask often comes without its project; it goes where its parent is
         up = r.get("_under") or named.get(m.fold(r.get("parent") or ""))
-        return a.project or (r.get("project") or "").split(",")[0].strip() or (board(up, hops + 1) if up and up is not r and hops < 9 else None) or r.get("_board") or name
+        return a.project or (r.get("project") and common) or (r.get("project") or "").split(",")[0].strip() or (board(up, hops + 1) if up and up is not r and hops < 9 else None) or r.get("_board") or name
     seen, ids, bad, new, same = {}, {}, [], 0, 0
     for r in rows:  # ids first, so links can point forward
         home = r.get("key") or "|".join([board(r), str(r.get("_group") or r.get("section") or ""), str((r.get("_under") or {}).get("title", "")), r["title"]])
@@ -346,17 +382,39 @@ def run(m, P, a):
             f["parent"] = up["_id"]
         if needs.get(r["_id"]):
             f["after"] = [x for x in dict.fromkeys(needs[r["_id"]]) if x != r["_id"]]
+        if r.get("project") and "," in str(r["project"]) and str(r["project"]).strip() != b:
+            f["x:Projects"] = str(r["project"])[:300]
         f.update({k: str(v)[:5000] for k, v in r.items() if k.startswith("x:") and v})
         P.put("task", r["_id"], {k: v for k, v in f.items() if v not in (None, [], "")}, "import " + os.path.basename(a.file))
         new += 1
-    for t in [P.S[i] for i in sorted(m.looped(P.S))]:  # an export can hold a loop; one link has to go
-        while m.loop(P.S, t["id"]):
-            f = P.S[t["id"]]["f"]
-            cut = "after" if f.get("after") else "parent"
-            bad.append("'%s' is in a circle of links; its %s removed" % (m.label(t), "links were" if cut == "after" else "parent was"))
+    noted = 0
+    for u in says:
+        i = "n_" + hashlib.sha256((u.get("post id") or u["item id"] + u["update content"]).encode()).hexdigest()[:12]
+        if u["item id"] in keys and i not in P.S:
+            when = day(u.get("created at"), dmy)
+            head = ", ".join(filter(None, (u.get("user"), when)))
+            P.put("note", i, {"on": keys[u["item id"]]["_id"], "text": ((head + ": " if head else "") + u["update content"])[:20000]}, "import " + os.path.basename(a.file))
+            noted += 1
+    for i in sorted(m.looped(P.S)):  # an export can hold a circle; one link at a time goes until there is none
+        while True:
+            ring = m.loop(P.S, i)
+            if not ring:
+                break
+            on = list(dict.fromkeys(ring))
+            t, x = next(((P.S[a], b) for a in on for b in P.S[a]["f"].get("after") or () if b in on), (None, None))
+            if t:
+                P.put("task", t["id"], {"after": [y for y in t["f"]["after"] if y != x] or None})
+                bad.append("'%s' waits for '%s' in a circle; that link left out" % (m.label(t), m.label(P.S[x])))
+                continue
+            # the link was inherited: from a task further up, or it points at one
+            t = next((P.S[a] for a in on if P.S[a]["f"].get("after")), None) or next((P.S[a] for a in on if P.S[a]["f"].get("parent")), None)
+            cut = "after" if t["f"].get("after") else "parent"
             P.put("task", t["id"], {cut: None})
+            bad.append("'%s' is in a circle; its %s left out" % (m.label(t), "links" if cut == "after" else "place under another task"))
     F = m.forecast(P.S, P.today)
-    print("%s: %s brought in%s" % (kind, m.many(new, "task"), ", %d already here" % same if same else ""))
+    print("%s: %s brought in%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else ""))
+    if skipped:
+        print("  %s left out: a list with no dates, status or sizes" % m.many(skipped, "sheet"))
     for p in m.live(P.S, "project"):
         if any(t["f"].get("project") == p["id"] and t["id"] in {r["_id"] for r in rows} for t in m.live(P.S, "task")):
             print("  " + m.project_line(P, F, p))

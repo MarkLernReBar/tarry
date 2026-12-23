@@ -14,7 +14,7 @@ description: >
 | From | How |
 |---|---|
 | Asana | In the project: the arrow by its name, Export/Print, CSV. One file per project |
-| monday.com | In the board: the three dots, More actions, Export board to Excel. Tick subitems |
+| monday.com | In the board: the three dots, More actions, Export board to Excel. Tick subitems, and updates to keep the comments |
 | Trello | Board menu, Print, export, and share, Export as JSON |
 | Anything else | CSV or Excel with a header row |
 
@@ -25,7 +25,7 @@ Menus move; if theirs looks different, look it up. If the tool's connector is on
 
 1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`. Everything under one project: `--project "Name"`.
 2. Run it without `--dry-run`. One undo takes it all back out. The same file again adds nothing twice, and it doesn't update what is here already.
-3. Check the counts against theirs. Say what didn't come: comments, attachments, automations and forms are not in these exports. Columns with no field here are kept on each task as `x:`.
+3. Check the counts against theirs. Say what didn't come: attachments, automations and forms are not in these exports, and neither are comments, except monday.com's updates, which arrive as notes. A link that went round in a circle is left out and named: ask which way it really goes. Columns with no field here are kept on each task as `x:`.
 
 ## Make it worth the move
 

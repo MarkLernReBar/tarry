@@ -17,7 +17,7 @@ Standard library only. No network access. Python 3.8+.
 import argparse, contextlib, difflib, json, os, re, secrets, shutil, sys, unicodedata
 from datetime import date, datetime, timedelta, timezone
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALPHA = "23456789abcdefghjkmnpqrstvwxyz"
 STATUS = ("todo", "doing", "waiting", "done")
@@ -564,6 +564,13 @@ class Plan:
         near = difflib.get_close_matches(k, [fold(label(x)) for x in pool], 3, 0.5)
         raise Stop("Nothing here is called '%s'.%s" % (ref, " Close: %s" % "; ".join(near) if near else ""))
 
+    def binned(self, ref):
+        """Something deleted, by its name. None if the name says nothing, so that find can explain."""
+        xs = [x for x in self.S.values() if x["f"].get("deleted") and x["k"] in ("task", "project", "person") and fold(label(x)) == fold(ref)]
+        if len(xs) > 1:
+            raise Stop("'%s' was deleted more than once: %s. Use the id." % (ref, "; ".join("%s [%s]" % (self.full(x), x["id"]) for x in xs[-8:])))
+        return xs[0] if xs else None
+
     def full(self, x):
         p = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
         return "%s (%s)" % (label(x), label(p)) if p else label(x)
@@ -737,7 +744,7 @@ class Plan:
     def do(self, op, force=False):
         if not isinstance(op, dict):
             raise Stop("each step is an object such as {\"do\": \"task\", \"set\": {\"title\": ...}}")
-        do, src = op.get("do"), op.get("source")
+        do, src, S0 = op.get("do"), op.get("source"), self.S
         given = op.get("set") or {}
         if not isinstance(given, dict):
             raise Stop("'set' holds fields: {\"title\": \"Send the draft\"}")
@@ -760,7 +767,7 @@ class Plan:
                 given = dict(given, status="done", **({"done_at": op["at"]} if op.get("at") else {}))
             if "ref" not in op:
                 raise Stop("'%s' needs a ref" % do)
-            x = self.S.get("plan") if op["ref"] == "plan" and "plan" in self.S else self.find(op["ref"], ("task", "project", "person"))
+            x = self.S.get("plan") if op["ref"] == "plan" and "plan" in self.S else (self.binned(op["ref"]) if do == "restore" else None) or self.find(op["ref"], ("task", "project", "person"))
             i = x["id"]
             if do == "delete":
                 self.put(x["k"], i, {"deleted": True}, src)
@@ -779,6 +786,14 @@ class Plan:
             if NAME[x["k"]] in f and f[NAME[x["k"]]] is None:
                 raise Stop("a %s needs a %s" % (x["k"], NAME[x["k"]]))
             self.put(x["k"], i, f, src)
+            if do == "restore" and x["k"] == "project":  # and what went with it
+                tx = [e["tx"] for e in self.events if e["id"] == i and e["f"].get("deleted")][-1:]
+                for j in dict.fromkeys(e["id"] for e in self.events if e["tx"] in tx and e["k"] == "task" and e["f"].get("deleted")):
+                    if self.S[j]["f"].get("deleted"):
+                        self.put("task", j, {"deleted": None}, src)
+            home = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
+            if home and f.get("due") and (num(home["f"].get("due")) or num(f["due"])) < num(f["due"]) and st(self.S[i]) != "done":
+                self.notes.append("note: %s itself is still promised for %s. If that promise moved too, set it on the project" % (label(home), nice(num(home["f"]["due"]), self.today)))
             if x["k"] == "task" and f.get("status") == "done":
                 self.finished(self.S[i])
             if x["k"] == "project" and f.get("status") == "done":
@@ -796,7 +811,7 @@ class Plan:
         x = self.S[i]
         if x["k"] == "task" and ("after" in x["f"] or "parent" in x["f"]):
             path = loop(self.S, i)
-            if path:
+            if path and not (i in S0 and S0[i]["k"] == "task" and not S0[i]["f"].get("deleted") and loop(S0, i)):  # two people can each add half of a circle; the way out must stay open
                 raise Stop("Those would wait for each other forever: " + " waits for ".join("'%s'" % label(self.S[p]) for p in path))
         return i
 
@@ -913,7 +928,7 @@ def brief(P, F, me=None):
     ids = {t["id"] for t in now}
     return {"now": now, "waiting": [t for t in mine if st(t) == "waiting"], "late": [t for t in mine if F[t["id"]]["late"] and t["id"] not in ids and st(t) != "waiting"],
             "soon": sorted([t for t in mine if t["id"] not in ids and st(t) != "waiting" and not F[t["id"]]["late"] and F[t["id"]]["dated"] and F[t["id"]]["s"] <= P.today + 7], key=lambda t: (F[t["id"]]["s"], t["pos"])),
-            "quiet": [t for t in mine if st(t) == "doing" and num(t["u"][:10]) <= P.today - 7], "loose": [t for t in mine if not F[t["id"]]["dated"]], "nobody": [t for t in T if not P.owner(t) and me is None], "down": down}
+            "quiet": [t for t in mine if st(t) == "doing" and num(t["u"][:10]) <= P.today - 7], "loose": [t for t in mine if not F[t["id"]]["dated"]], "nobody": [t for t in T if not P.owner(t) and me is None and t["f"].get("days") != 0], "down": down}
 
 
 def cmd_today(P, a):
@@ -923,6 +938,9 @@ def cmd_today(P, a):
     if a.json:
         return dump({k: [t["id"] for t in v] if k != "down" else {i: n for i, n in v.items() if n} for k, v in b.items()})
     print("%s, %s%s" % (label(P.S["plan"]) if "plan" in P.S else "Plan", nice(P.today), ", for " + label(P.S[me]) if me else ""))
+    ring = [i for i in looped(P.S) if loop(P.S, i)]
+    if ring:
+        print("CIRCLE: %s wait for each other, so these dates can't be trusted. Two people probably linked them at once; ask which link goes" % " and ".join(sorted("'%s'" % label(P.S[i]) for i in ring)[:4]))
     for p in live(P.S, "project"):
         if p["f"].get("status", "active") == "active" and (me is None or any(t["f"].get("project") == p["id"] and t["f"].get("owner") == me for t in live(P.S, "task"))):
             print(project_line(P, F, p))
@@ -953,7 +971,7 @@ def project_line(P, F, p):
             s += ", %s LATE (promised %s)" % (many(end - due, "day"), nice(due, P.today)) if end > due else ", promised %s, %s" % (nice(due, P.today), "%s to spare" % many(spare(P.S, F, p), "day") if spare(P.S, F, p) > 0 else "nothing to spare")
     elif due is not None:
         s += ", promised " + nice(due, P.today)
-    guessed = sum(1 for t in ts if st(t) != "done" and not F[t["id"]]["est"] and not (t["f"].get("start") and t["f"].get("due")))
+    guessed = sum(1 for t in ts if st(t) != "done" and not F[t["id"]]["est"] and not (st(t) == "waiting" and t["f"].get("until")) and not (t["f"].get("start") and t["f"].get("due")))
     if end is not None and guessed:
         s += " (%s no size, counted as 1 day)" % many(guessed, "task has", "tasks have")
     return s
@@ -1144,8 +1162,8 @@ def cmd_check(P, a):
             found.append(1)
             print("LOOP: " + " waits for ".join("'%s'" % label(P.S[i]) for i in path))
             break
-    say([t for t in T if not P.owner(t) and t["id"] not in has], "%s with no owner")
-    say([t for t in T if not F[t["id"]]["est"] and t["id"] not in has and F[t["id"]]["dated"] and not (t["f"].get("start") and t["f"].get("due"))], "%s with no size, counted as 1 day")
+    say([t for t in T if not P.owner(t) and t["id"] not in has and t["f"].get("days") != 0], "%s with no owner")
+    say([t for t in T if not F[t["id"]]["est"] and t["id"] not in has and not (st(t) == "waiting" and t["f"].get("until")) and F[t["id"]]["dated"] and not (t["f"].get("start") and t["f"].get("due"))], "%s with no size, counted as 1 day")
     say([t for t in T if not F[t["id"]]["dated"]], "%s with no date, size or link, so outside the forecast")
     say([t for t in T if st(t) == "waiting" and not t["f"].get("until")], "%s waiting with no date to chase it by")
     say([t for t in T if st(t) == "doing" and num(t["u"][:10]) <= P.today - 7], "%s under way with no news for a week")

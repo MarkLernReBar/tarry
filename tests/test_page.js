@@ -57,6 +57,29 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   await p.locator('.tick').first().tap(); await p.waitForTimeout(100)
   assert.equal((await state(p)).get(id('Copy')).f.status, 'done')
   for (const v of ['today', 'timeline', 'board', 'people']) { await p.evaluate((v) => (location.hash = v), v); await p.waitForTimeout(60); assert.ok((await p.evaluate(() => document.documentElement.scrollWidth)) <= 360, v) }
+  // two people with the page open at once: every save reaches the other, and late ones too
+  const ana = await open(fake(seed), '#timeline'), ben = await open(fake(seed), '#board'), sent = new Set(seed.map((e) => e.tx))
+  const news = async (from) => { const by = {}; for (const e of await from.evaluate(() => fake.events())) if (!sent.has(e.tx)) (by[e.tx] = by[e.tx] || []).push(e); return Object.values(by) }
+  const meet = async () => { const a = await news(ana), c = await news(ben); for (const x of a) { await ben.evaluate((e) => fake.push(e), x); sent.add(x[0].tx) } for (const x of c) { await ana.evaluate((e) => fake.push(e), x); sent.add(x[0].tx) } await ana.waitForTimeout(60) }
+  const alike = async () => { const v = async (p) => JSON.stringify([...(await state(p))].map(([i, x]) => [i, x.f]).sort()); assert.equal(await v(ana), await v(ben)); return state(ana) }
+  const sheet = async (p, n, hash) => { await p.evaluate(() => (location.hash = 'timeline')); await p.waitForTimeout(60); await p.locator('.lane', { hasText: n }).locator('.lab').click() }
+  await sheet(ana, 'Copy'); await sheet(ben, 'Copy')
+  await ana.locator('#sheet input[type=number]').fill('3'); await ana.locator('#sheet input[type=number]').press('Enter')
+  await ben.locator('#sheet input[type=date]').first().fill('2027-01-06'); await ben.waitForTimeout(80)
+  await ana.waitForTimeout(80); await meet()
+  let both = (await alike()).get(id('Copy')).f
+  assert.deepEqual([both.days, both.due], [3, '2027-01-06'])
+  assert.equal(await ben.locator('#sheet input[type=number]').inputValue(), '3')
+  // each links the other way round, neither having seen the other's: both are told, and either can undo it
+  const waits = async (p, n, on) => { await sheet(p, n); await p.locator('#sheet select').last().selectOption(on); await p.waitForTimeout(80) }
+  await ben.evaluate((e) => fake.push(e), H.change(await ben.evaluate(() => fake.events()), [{ do: 'task', as: 'q', set: { title: 'Photos', project: id('Site'), days: 1 } }], 'ben', today).events); await meet()
+  const photos = [...(await state(ana)).values()].find((x) => x.f.title === 'Photos').id
+  await waits(ana, 'Photos', id('Copy')); await waits(ben, 'Copy', photos); await meet(); await alike()
+  for (const p of [ana, ben]) assert.match(await p.textContent('#sub'), /Copy and Photos wait for each other|Photos and Copy wait for each other/)
+  await sheet(ben, 'Copy'); await ben.locator('#sheet input[type=number]').fill('4'); await ben.locator('#sheet input[type=number]').press('Enter'); await ben.waitForTimeout(80)
+  assert.equal((await state(ben)).get(id('Copy')).f.days, 4)
+  await ben.locator('#sheet [aria-label="Stop waiting for Photos"]').click(); await ben.waitForTimeout(80); await meet(); await alike()
+  assert.doesNotMatch(await ana.textContent('#sub'), /wait for each other/)
   // empty, and outside Claude
   p = await open(fake([])); assert.match(await p.textContent('main'), /Nothing is planned yet/)
   await p.click('main .link'); await p.keyboard.type('Order the tiles'); await p.keyboard.press('Tab'); await p.waitForTimeout(100)

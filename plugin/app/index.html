@@ -318,6 +318,8 @@
             if (x) s = 'Tightest: ' + label(x.p) + ', promised ' + nice(x.due) + ', ' + (x.spare > 0 ? 'with ' + many(x.spare, 'day') + ' to spare.' : 'with nothing to spare.')
             else h = all.length === 1 ? label(all[0].p) + ' lands ' + nice(all[0].end[0]) : 'Nothing here has been promised a date'
           }
+          const ring = H.circle(S)
+          if (ring.length) s = ring.slice(0, 3).map((i) => label(S.get(i))).join(' and ') + ' wait for each other, so the dates can\'t be trusted. Open one and remove what it waits for.'
           $('head').textContent = h
           $('sub').textContent = s
         }

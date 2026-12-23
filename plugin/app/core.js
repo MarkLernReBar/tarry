@@ -269,11 +269,23 @@
     return {
       now, down, waiting: mine.filter((t) => st(t) === 'waiting'), late: rest.filter((t) => f(t).late),
       soon: rest.filter((t) => !f(t).late && f(t).dated && f(t).s <= today + 7).sort(by((t) => [f(t).s, t.pos])),
-      quiet: mine.filter((t) => st(t) === 'doing' && num(t.u.slice(0, 10)) <= today - 7), loose: mine.filter((t) => !f(t).dated), nobody: me ? [] : T.filter((t) => !person(S, t.f.owner))
+      quiet: mine.filter((t) => st(t) === 'doing' && num(t.u.slice(0, 10)) <= today - 7), loose: mine.filter((t) => !f(t).dated), nobody: me ? [] : T.filter((t) => !person(S, t.f.owner) && t.f.days !== 0)
     }
   }
   const person = (S, i) => { const p = S.get(i); return p && p.k === 'person' && !p.f.deleted ? p : null }
 
+  /* Tasks that wait for each other. One person can't make a circle, but two at the same moment can. */
+  function circle(S) {
+    const { T, after, kids } = waits(S), need = new Map(), back = new Map()
+    for (const i of T.keys()) {
+      const xs = new Set([...after.get(i), ...(kids.get(i) || [])])
+      need.set(i, xs.size)
+      for (const d of xs) back.has(d) ? back.get(d).push(i) : back.set(d, [i])
+    }
+    const free = [...need.keys()].filter((i) => !need.get(i))
+    for (const d of free) for (const i of back.get(d) || []) { need.set(i, need.get(i) - 1); if (!need.get(i)) free.push(i) }
+    return free.length === need.size ? [] : [...need.keys()].filter((i) => need.get(i) && loop(S, i))
+  }
   function loop(S, start) {
     const { T, after, kids } = waits(S), seen = new Set(), todo = [start]
     if (!T.has(start)) return false
@@ -385,7 +397,7 @@
           }
         }
       } else throw new Stop('Unknown step: ' + op.do)
-      if (id && S.get(id).k === 'task' && loop(S, id)) throw new Stop('Those would wait for each other forever')
+      if (id && S.get(id).k === 'task' && loop(S, id) && !loop(S0, id)) throw new Stop('Those would wait for each other forever')
     }
     return { tx, events: made, S }
   }
@@ -401,7 +413,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { STATUS, FIELDS, Stop, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, nextDate, change, undo }
+  const api = { STATUS, FIELDS, Stop, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

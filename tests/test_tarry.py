@@ -1,4 +1,4 @@
-import contextlib, io, json, os, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
 ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugin")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import tarry as T
@@ -222,6 +222,87 @@ class Moving(Base):
         self.no("import", self.put("e.json", "{"))
         self.ok("import", self.put("f.csv", "Name,Depends on,Days\nA,B,1\nB,A,1\n"))
         self.assertFalse(any(T.loop(T.Plan(self.d).S, t["id"]) for t in T.live(T.Plan(self.d).S, "task")))
+
+    def test_monday_workbook_as_it_writes_it(self):
+        """Its real layout: a note beside the board name, an item's subitems named in a cell, totals rows, and comments on a second sheet."""
+        head = ["Name", "Subitems", "Owner", "Status", "Timeline - Start", "Timeline - End", "Dependent On", "Budget", "Item ID (auto generated)"]
+        board = [["Launch", None, "This spreadsheet was created using monday.com"], ["What the board is for", None, "Try it free"], [], ["Now"], head,
+                 ["Venue", "Book, Deposit", "Ana Ruiz, Ben Cole", "Working on it", "2027-01-04", "2027-01-08", None, 500, "91"],
+                 ["Subitems", "Name", "Owner", "Status", "Date", "Item ID (auto generated)"], [None, "Book", "Ana Ruiz", "Done", "2027-01-05", "911"], [None, "Deposit", "Ben Cole", None, "2027-01-06", "912"],
+                 ["Invites", None, "Ben Cole", "Stuck", None, "2027-01-15", "Venue", 250, "92"], [None, None, None, None, "2027-01-04", "2027-01-15", None, 750], [], ["Next"], head, ["Go live", None, None, None, None, "2027-01-20", "Invites, Venue", None, "93"]]
+        says = [["Launch", "Updates"], ["Item ID", "Item Name", "Content Type", "User", "Created At", "Update Content", "Likes Count", "Asset IDs", "Post ID", "Parent Post ID"],
+                ["91", "Venue", "Update", "Ana Ruiz", "12/August/2026  01:14:59 PM", "Deposit due Friday", 0, None, "51"]]
+        people = [["Name", "Email"], ["Ana Ruiz", "ana@acme.test"]]
+        p = self.book("m.xlsx", board, says, people)
+        self.assertIn("5 tasks brought in, with 1 comment", self.ok("import", p))
+        S = T.Plan(self.d).S
+        self.assertEqual(sorted(T.label(t) for t in T.live(S, "task")), ["Book", "Deposit", "Go live", "Invites", "Venue"])
+        self.assertEqual([n["f"]["text"] for n in T.live(S, "note")], ["Ana Ruiz, 2026-08-12: Deposit due Friday"])
+        self.assertEqual((self.ends("Go live")["section"], self.ends("Invites")["section"]), ("Next", "Now"))
+        self.assertIn("nothing new", self.ok("import", p))
+
+    def test_asana_columns_as_it_writes_them(self):
+        """A section called To do, a task called Parent, a task in two projects, and one that waits for what it is part of."""
+        head = "Task ID,Created At,Completed At,Last Modified,Name,Section/Column,Assignee,Assignee Email,Start Date,Due Date,Tags,Notes,Projects,Parent task,Blocked By (Dependencies),Blocking (Dependencies),Stage\n"
+        self.ok("import", self.put("a.csv", head + '1,,,,Parent,To do,Anna Alfa,anna@acme.test,,2027-02-01,,,"Marketing,Launch, phase 2",,,,Plan\n2,,2026-12-03,,Child,To do,,,,,,,"Launch, phase 2",Parent,,,Build\n3,,,,Grandchild,To do,,,,,,,"Launch, phase 2",Child,1,,Plan\n'))
+        S = T.Plan(self.d).S
+        self.assertEqual([T.label(p) for p in T.live(S, "project")], ["Launch, phase 2"])
+        self.assertEqual(len(T.live(S, "task")), 3)
+        self.assertFalse(T.looped(S))
+
+    def test_import_always_ends(self):
+        """Any tangle of parents and links comes in, without circles."""
+        import random
+        for seed in range(60):
+            R, n = random.Random(seed), 9
+            rows = "".join("%d,T%d,%s,%s\n" % (i, i, R.choice(["", "T%d" % R.randrange(n)]), '"%s"' % ",".join(str(R.randrange(n)) for _ in range(R.randrange(3)))) for i in range(n))
+            self.ok("import", self.put("r%d.csv" % seed, "Task ID,Name,Parent task,Blocked by\n" + rows), "--project", "P%d" % seed, d=os.path.join(self.tmp.name, "r%d" % seed) if self.ok("init", d=os.path.join(self.tmp.name, "r%d" % seed)) else None)
+            S = T.Plan(os.path.join(self.tmp.name, "r%d" % seed)).S
+            self.assertFalse(any(T.loop(S, t["id"]) for t in T.live(S, "task")), seed)
+            self.assertEqual(len(T.live(S, "task")), n)
+
+    def book(self, name, *sheets):
+        import zipfile
+        p = os.path.join(self.tmp.name, name)
+        with zipfile.ZipFile(p, "w") as z:
+            for n, rows in enumerate(sheets, 1):
+                cell = lambda i, j, v: "" if v is None else '<c r="%s%d" t="inlineStr"><is><t>%s</t></is></c>' % (chr(65 + j), i, v)
+                z.writestr("xl/worksheets/sheet%d.xml" % n, '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>%s</sheetData></worksheet>' % "".join('<row r="%d">%s</row>' % (i, "".join(cell(i, j, v) for j, v in enumerate(r))) for i, r in enumerate(rows, 1)))
+        return p
+
+    def test_back_from_the_bin_by_name(self):
+        self.site()
+        self.ok("delete", "Copy")
+        self.ok("restore", "copy")
+        self.ok("delete", "Build")
+        self.ok("delete", "Site")
+        self.assertIn("nothing", self.no("restore", "Sight").lower())
+        self.ok("restore", "Site")
+        self.assertEqual(sorted(t["title"] for t in json.loads(self.ok("plan", "--json"))["tasks"]), ["Copy", "Go live"])
+
+    def test_a_task_promised_after_its_project(self):
+        self.site()
+        self.assertIn("note: Site itself is still promised for Fri Jan 29", self.ok("set", "Go live", "due=2027-02-05"))
+        self.assertNotIn("note:", self.ok("set", "Go live", "due=2027-01-28"))
+
+    def test_waiting_for_an_outsider_needs_no_size(self):
+        self.batch({"do": "project", "as": "p", "set": {"name": "Cafe"}}, {"do": "task", "as": "w", "set": {"title": "Permit", "project": "$p", "owner": "Tom", "status": "waiting", "waiting_on": "the city", "until": "2027-02-01"}},
+                   {"do": "task", "set": {"title": "Open", "project": "$p", "days": 0, "after": ["$w"]}})
+        self.assertNotIn("no size", self.ok("check") + self.ok("plan"))
+        self.assertNotIn("no owner", self.ok("check"))
+
+    def test_two_people_make_a_circle(self):
+        """Each half is fine alone. Together it is said out loud, and everything about those tasks can still be changed."""
+        self.ok("batch", stdin='[{"do":"project","as":"p","set":{"name":"Site"}},{"do":"task","set":{"title":"Copy","project":"$p"}},{"do":"task","set":{"title":"Photos","project":"$p"}}]')
+        two = os.path.join(self.tmp.name, "two")
+        shutil.copytree(self.d, two)
+        self.ok("set", "Copy", "after=Photos", "--as", "ana")
+        self.ok("set", "Photos", "after=Copy", "--as", "ben", d=two)
+        shutil.copy(os.path.join(two, "log", "ben.jsonl"), os.path.join(self.d, "log"))
+        self.assertIn("CIRCLE: 'Copy' and 'Photos'", self.ok("today"))
+        self.ok("set", "Copy", "days=4")
+        self.ok("set", "Copy", "after=")
+        self.assertNotIn("CIRCLE", self.ok("today"))
 
     def test_export_comes_back(self):
         self.site()
