@@ -14,7 +14,8 @@ The aim: within one reply they see their own project laid out, and learn somethi
 2. **Draft the plan.** 6 to 20 tasks, each something one person finishes and can call done. "Website" is a project; "Write the room copy" is a task. Name tasks with a verb or a thing delivered. Add approvals and other people's turnaround as tasks of their own: that is where time goes.
    - Link what really can't start before something else. Don't chain everything: false links make a plan late on paper.
    - Owners only when named or obvious. Leave the rest empty.
-   - A supplier's or an authority's turnaround ("the printer needs 3 weeks") is `lead=3w`, not `days`: it passes whether or not your team works.
+   - A supplier's or an authority's turnaround ("the printer needs 3 weeks") is `lead=3w`, not `days`: it passes whether or not your team works. Link it to the task that sends the work off, so the count has a day to begin.
+   - An event (a dinner, a launch day, a move) is a milestone on its day: `days=0`, with both `start` and `due` on that day. Work after it (thank-you notes, clean-up) waits for it with `after`. Then the project's `due` can be the day of the event, and nothing is called late for running on after it.
    - Dates somebody promised go in `due`. Don't give every task a due date: the forecast places them.
    - Sizes: use theirs. Where they gave none, put in your own guess so there is a forecast at all, and mark each with a note, "Size is Claude's guess". This is the one place where you guess before asking.
 3. **Write it** to a folder that lasts: one they connected or are working in, as `plan/`. `T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <folder>` (`python` where there is no `python3`, as on Windows):

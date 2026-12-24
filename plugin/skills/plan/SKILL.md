@@ -42,7 +42,9 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | They say | Write |
 |---|---|
 | "It's about three days' work" | `days=3`. Also `2w`, `4h`. `0` is a milestone |
-| "The printer needs three weeks", "the permit takes six" | `lead=3w`: time that passes by the calendar whoever is there, in place of `days`. An answer expected on a known day is `waiting_on` and `until` |
+| "The printer needs three weeks", "the permit takes six" | `lead=3w`: time that passes by the calendar whoever is there, in place of `days`. It counts from the day after what it waits for was done, or from its `start`; with neither, nothing says when it began and the date moves every day, so ask |
+| "The printer has had it since Friday" | `status=doing begun=2027-01-15`: the day it really began. `status=doing` alone keeps the day it was counted from, or takes today |
+| "They say the 22nd" (a printer, a permit) | `waiting_on="the printer" until=2027-01-22`: on a task with `lead` that is the day it is there, in place of the count. On any other task, work begins after that day |
 | "I've started" / "it needs two more days" | `status=doing` / `left=2` |
 | "Can't start until the 20th" | `start=2027-01-20` |
 | "After the review is done" | `after="Client review"`. `after+=` adds one, `after-=` removes one, `;` between several |
@@ -70,15 +72,17 @@ Change one with `name=`, `kind=`, `after="Doing"` or `before="Done"`. `--remove`
 
 ## Say what it moved
 
-Every write prints `RIPPLE` lines: which projects land on another day, what else moves, what is `NOW LATE`. That is what the user needs, more than "saved". One or two sentences: "Done. That pushes Go live to 24 February, 12 days after the promise. Build and testing move with it." No ripple? One line is enough. Days late are calendar days; days to spare are working days. Say which when you quote them.
+Every write prints `EFFECT` lines: which projects land on another day, what else moves, and first of all what is `NOW LATE`, `back on time` or `STILL LATE` and slipping. A project can finish the day it did while a promise inside it breaks: lead with the promise. That is what the user needs, more than "saved". One or two sentences: "Done. That pushes Go live to 24 February, 12 days after the promise. Build and testing move with it." No `EFFECT` lines? One sentence is enough. Days late are calendar days; days to spare are working days. Say which when you quote them. A second number, *if everything is done as early as it can be*, is there because work with a promised date is put on that date when there is room. *After Dinner, in time for the promised ...*: the promise is about that milestone and it holds; what runs later is work that waits for it, and isn't late.
 
-If a promise breaks, offer the way back, tested and not guessed. Run `why <project>`: only the tasks it lists can bring the date in, and if it says others have no room either, one alone won't do it. If it says a task only *sits at its promised date*, ask whether it must wait that long: that is often the cheapest fix. Then try two or three changes with `--dry-run` (split the task, give it to someone with room in `load`, drop a link that isn't real, start something sooner) and say what each one buys. Changing the promise is also an option, and it is theirs to choose.
+If a promise breaks, offer the way back, tested and not guessed. Run `why <project>`: only the tasks it lists can bring the date in, and if it says others have no room either, one alone won't do it. If it says a task *is put on its promised date but could be done sooner*, ask whether it must wait that long: that is often the cheapest fix. Not for an event: nobody moves the party. Then try two or three changes with `--dry-run` (split the task, give it to someone with room in `load`, drop a link that isn't real, start something sooner) and say what each one buys. Changing the promise is also an option, and it is theirs to choose.
 
 **"Sam is swamped, sort it out":** `level Sam`, or `level` for everyone. The forecast lets one person's tasks run side by side, so its dates look fine while the week doesn't fit; `level` looks for the fewest starts to move so that it does. It saves nothing. Say it as an order: "Do Checkout first and start Search on 25 January; every promise holds."
 - If they asked you to sort it out and no promise breaks, run it again with `--apply`: it sets those starts in one change, and one `undo` takes them back. If they only asked who has too much, show it and offer.
 - *It can't be done without breaking a promise*: say which days don't fit, then the ways it lists. Which promise breaks is theirs to choose. `--even-late --apply` does the first way; for another, `set` the starts it names.
 - *OR give ... to Ana* or *OR split*: a suggestion, tested for room and dates only. You don't know who can do what, so ask. On a yes, `set "<task>" owner=Ana`, and the starts it names with it.
 - *BUT ...*: days inside a week that don't fit in any order. Pass it on; no start fixes it.
+
+If a note asks whether something it *waits for* is done too, ask them: the wrong task may have been ticked off.
 
 **"What if"** is always `--dry-run`, and you say that nothing was saved.
 
@@ -92,6 +96,7 @@ If a promise breaks, offer the way back, tested and not guessed. Run `why <proje
 | Who has too much, by week | `load` |
 | A way out of it | `level [name]` |
 | Everything about one thing | `get <name or id>` |
+| The working week, holidays and statuses | `get plan` |
 | Search | `find <words>` |
 | What would make the forecast wrong | `check` |
 
