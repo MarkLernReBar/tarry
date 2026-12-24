@@ -14,7 +14,7 @@ HEADS = {  # header, folded -> what it means here
     "owner": "assignee,person,people,owner,assigned to,assignees,responsible,members,who,by whom,resource names,resource,lead,dri,pm,account manager,author", "email": "assignee email,email",
     "start": "start date,start,timeline - start,timeline start,begin,planned start", "start2": "start date text",
     "due": "due date,due,deadline,date,end date,end,timeline - end,timeline end,finish,finish date,target date,due on,by when,timeline,dates", "due2": "due date text",
-    "status": "status,state,progress", "percent": "% complete,percent complete,%", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,resolved date,actual finish,actual end,done,complete,finished,due complete",
+    "status": "status,state,progress", "percent": "% complete,percent complete,%,percentage", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,resolved date,actual finish,actual end,done,complete,finished,due complete",
     "days": "days,duration,effort,estimate,estimated days,size,duration (days)", "lead": "calendar days,lead time", "hours": "estimated time,estimated hours,time estimate,hours", "minutes": "minutes", "weeks": "weeks", "ms": "time estimated", "seconds": "original estimate", "notes": "notes,description,text,details,long text,card description,task content,comments,remarks",
     "project": "projects,project,project name,board,board name,plan name", "parent": "parent task,parent,parent item,parent name,parent id,parent key,parent issue",
     "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance", "archived": "archived",
@@ -40,7 +40,7 @@ GUESS = [(k, re.compile(x)) for k, x in (  # a header with other words around it
 HOURS = re.compile(r"^(?:est\w*\.?|effort|planned|size|time|remaining)?[ (]*(?:hrs?|hours)\.?\)?$|^(?:est\w*\.?|effort|size|time)\b.*\b(?:hrs?|hours)\b")
 ABROAD_FIND = {h: k for k, hs in ABROAD_HEADS.items() for h in hs.split(",")}
 FIND = dict(ABROAD_FIND, **{h: k for k, hs in HEADS.items() for h in hs.split(",")})
-DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%", "resolved", "erledigt", "fertig", "hecho", "completado", "termine", "fait", "concluido", "feito", "completato", "fatto", "klaar", "gereed", "voltooid", "\u5b8c\u4e86", "\u5b8c\u6210", "published", "delivered", "launched", "deployed", "released", "merged", "fixed"}
+DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%", "resolved", "erledigt", "fertig", "hecho", "completado", "termine", "fait", "concluido", "feito", "completato", "fatto", "klaar", "gereed", "voltooid", "\u5b8c\u4e86", "\u5b8c\u6210", "published", "delivered", "launched", "deployed", "released", "merged", "fixed", "\u2611", "\u2705", "\u2713", "\u2714", "\u2611\ufe0f", "\u2714\ufe0f"}
 TICKS = {"x", "y", "1", "ok", "\u2713", "\u2714", "\u2611", "\u2705", "\u2714\ufe0f", "\u2611\ufe0f", "si", "ja", "oui", "sim"}  # in a column that asks whether it is done
 UNTICKED = {"false", "no", "n", "0", "\u2610", "\u2717", "\u2718", "\u274c", "nein", "non", "nao", "nee", "not started", "not done", "open", "pending", "to do", "todo"}
 CLOSED = {"cancelled", "canceled", "won't do", "wont do", "won\u2019t do", "won't fix", "wontfix", "dropped", "abandoned", "rejected", "duplicate", "withdrawn", "abgebrochen", "cancelado", "annule", "annullato", "geannuleerd"}  # there is no work left in it
@@ -48,19 +48,19 @@ NOBODY = {"tbd", "tbc", "tba", "?", "??", "unassigned", "nobody", "no one", "ope
 HEADS_FOUND = {h for hs in HEADS.values() for h in hs.split(",")}
 ERRORS = {"#ref!", "#n/a", "#name?", "#value!", "#div/0!", "#null!", "#num!", "#spill!", "#calc!", "#error!"}
 MARK = re.compile(r"^(?:[xX1*\u2022\u00d7]|[\u2580-\u25ff\u2b1b\u2b1c\u2713\u2714\u2705\ufe0f]+)$")
-ABROAD = {"in arbeit": "doing", "en progreso": "doing", "en curso": "doing", "en cours": "doing", "em andamento": "doing", "in bearbeitung": "doing", "offen": "todo", "pendiente": "todo", "a faire": "todo", "a fazer": "todo", "por hacer": "todo", "in corso": "doing", "da fare": "todo", "bezig": "doing", "te doen": "todo", "\u9032\u884c\u4e2d": "doing", "\u8fdb\u884c\u4e2d": "doing", "\u672a\u7740\u624b": "todo", "\u672a\u5f00\u59cb": "todo", "ongoing": "doing", "underway": "doing"}
+ABROAD = {"in arbeit": "doing", "en progreso": "doing", "en curso": "doing", "en cours": "doing", "em andamento": "doing", "in bearbeitung": "doing", "offen": "todo", "pendiente": "todo", "a faire": "todo", "a fazer": "todo", "por hacer": "todo", "in corso": "doing", "da fare": "todo", "bezig": "doing", "te doen": "todo", "\u9032\u884c\u4e2d": "doing", "\u8fdb\u884c\u4e2d": "doing", "\u672a\u7740\u624b": "todo", "\u672a\u5f00\u59cb": "todo", "\u2610": "todo", "ongoing": "doing", "underway": "doing"}
 BLANK = {"", "-", "--", "na", "n/a", "none", "null", "nan", "[]"}
 HIGH = {"high", "critical", "urgent", "critical \u26a0\ufe0f", "highest", "important", "blocker", "p0", "p1", "alta", "hoch", "haute", "hoog", "\u9ad8"}
 LOW = {"low", "lowest", "minor", "trivial", "baja", "baixa", "bassa", "niedrig", "basse", "laag", "\u4f4e"}
 UNIT = {"m": 1 / 480, "h": 1 / 8, "d": 1, "w": 5, "o": 20}
 SUBITEMS = {"subitems", "unterelemente", "subelementos", "sous-elements", "sous-éléments"}
 MONTHS = {m: i % 12 + 1 for i, m in enumerate(("jan feb mar apr may jun jul aug sep oct nov dec ene fev mrt abr mai juin juil ago set okt - dic gen - marz avr mag giu lug aout sett out - dez - fevr maar avri mei - - agos sept otto - dici - febr - - maio - - - - ott - -").split()) if m != "-"}
-TIME = re.compile(r"^(?:w(?:ee)?k? ?\d|kw ?\d|month \d|day \d|q[1-4]\b|(?:%s)[a-z]*\b)|^[mtwfs]$|^(?:mon|tue|wed|thu|fri|sat|sun|tu|th|sa|su)[a-z]*$" % "|".join("jan feb mar apr may jun jul aug sep oct nov dec".split()))
+TIME = re.compile(r"^(?:w(?:ee)?k? ?\d|kw ?\d|month \d|day \d|q[1-4]\b|(?:%s)[a-z]*\b)|^[mtwrfs]$|^(?:mon|tue|wed|thu|fri|sat|sun|tu|th|sa|su)[a-z]*$" % "|".join("jan feb mar apr may jun jul aug sep oct nov dec".split()))
 
 
 def plain(m, h):
     """A header without what decorates it: units, stars, faces, underscores."""
-    return " ".join(re.sub(r"[^\w%#&/' -]", " ", re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", m.fold(h)).replace("_", " ")).split()).strip(" -/'")
+    return " ".join(re.sub(r"[^\w%#&/' -]", " ", re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", m.fold(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", h))).replace("_", " ")).split()).strip(" -/'")
 
 
 def means(m, extra, h):
@@ -70,7 +70,7 @@ def means(m, extra, h):
         return extra[full], 0
     if full in ("\u2713", "\u2714", "\u2705", "\u2611", "\u2714\ufe0f", "\u2611\ufe0f"):
         return "done_at", 1
-    k = FIND.get(full) or FIND.get(h)
+    k = FIND.get(full) or FIND.get(h) or FIND.get(re.sub(r"^(?:task|item) (?=owner|status|start|due|end|assigned|priority|notes|duration)", "", h))
     unit = re.search(r"[(\[](h|hrs?|hours?|std|min|mins|minutes?|w|wks?|weeks?)\.?[)\]]", full)
     if unit and (k == "days" or k is None and GUESS_DAYS.search(h)):
         return {"h": "hours", "s": "hours", "m": "minutes", "w": "weeks"}[unit[1][0]], 1
@@ -102,6 +102,8 @@ def title_column(m, fields, heads, body, look):
     for n in cols:
         if look[n] == ("title", 0):
             return n, True
+    if len(heads) > 1 and m.fold(heads[1]) == "subitems":  # monday.com puts the item first, whatever the team calls it
+        return 0, means(m, {}, heads[0])[0] == "title"
     named = [n for n in cols if look[n] == ("title", 1)]
     good = [n for n in named if reads(n)[0] > .5]
     weak = [n for n in cols if look[n] == ("title", 3) and reads(n)[0] > .5]
@@ -120,9 +122,17 @@ def title_column(m, fields, heads, body, look):
             score = words * unlike * full * (1 if size <= 120 else .3) * {"notes": .7, "section": .9}.get(k, 1) * (1 if heads[n] else .9) - n / 100
             if score > max(.5, best[0]):
                 best = (score, n)
-    if best[1] is None and named:
-        return named[0], True
+    if best[1] is not None and not (any(plain(m, h) in NAMES or re.search(r"\b(?:tasks?|sprint|story|to-?dos?)\b", plain(m, h)) for h in heads) or sum(k in WORK for k in fields if k)):
+        return None, False  # words beside numbers, and nothing says that it is work
+    if best[1] is None and (named or weak):
+        return (named or weak)[0], True
+    if best[1] is None and sum(k in WORK for k in fields if k) > 1:  # clearly work, so take the best there is and say so
+        best = max(((reads(n)[0] * reads(n)[1] * reads(n)[2], -n) for n in cols if fields[n] in (None, "notes", "project", "section") and reads(n)[0] > .5), default=(0, None))
+        return None if best[1] is None else -best[1], False
     return best[1], False
+
+
+WORK = {"owner", "start", "due", "status", "done_at", "days", "lead", "hours", "minutes", "weeks", "prio", "section", "after", "parent", "percent"}
 
 
 def fits(m, k, sure, vs):
@@ -145,6 +155,8 @@ def fits(m, k, sure, vs):
         return k if share(lambda v: re.match(r"^\d\d?$", v) is not None) == 1 else None
     if k == "key" and sure == 2:
         return k if len(set(vs)) == len(vs) else None
+    if k == "notes" and sure == 2:
+        return None if all(map(number, vs)) else k
     if k == "days" and sure == 2:
         return k if any(amount(v) for v in vs) else None
     if k == "owner" and sure > 1:
@@ -429,6 +441,8 @@ def tables(m, rows, extra, tell, merged=()):
         if merged and any(r):
             r = [x or n != t and merged.get((i, n)) or "" for n, x in enumerate(r + [""] * (len(heads) - len(r)))]
         full = [n for n, x in enumerate(r) if x]
+        if len(full) > 1 and not any(re.search(r"\w|[^\x00-\x7f]", x) for x in r):  # a line drawn with dashes
+            continue
         if not full:
             sub, blank = None, True
             continue
@@ -611,7 +625,8 @@ def home_project(rows):
     return max(shared, key=len) if shared else None
 
 
-def trello(m, d):
+def trello(m, d, tell):
+    """The cards of a board that are not archived, and their comments (the export holds the last 1000 things that happened)."""
     lists = {x.get("id"): x for x in d.get("lists") or []}
     who = {x.get("id"): x.get("fullName") or x.get("username") for x in d.get("members") or []}
     checks = {}
@@ -621,6 +636,7 @@ def trello(m, d):
     for c in d.get("cards") or []:
         li = lists.get(c.get("idList"), {})
         if c.get("closed") or li.get("closed"):
+            tell["archived"].append(c.get("name") or "(untitled)")
             continue
         r = {"key": c.get("id"), "title": c.get("name") or "(untitled)", "_group": li.get("name"), "_board": d.get("name"), "notes": c.get("desc"), "due": c.get("due"), "start": c.get("start"),
              "owner": ", ".join(filter(None, (who.get(i) for i in c.get("idMembers") or []))), "status": "done" if c.get("dueComplete") or m.fold(li.get("name", "")) in DONE else m.fold(li.get("name", ""))}
@@ -630,7 +646,9 @@ def trello(m, d):
         for ch in checks.get(c.get("id"), []):
             for it in ch.get("checkItems") or []:
                 out.append({"key": it.get("id"), "title": it.get("name") or "(untitled)", "_group": li.get("name"), "_board": d.get("name"), "_under": r, "due": it.get("due"), "status": "done" if it.get("state") == "complete" else ""})
-    return out
+    says = [{"item id": (a["data"].get("card") or {}).get("id"), "update content": a["data"]["text"], "user": (a.get("memberCreator") or {}).get("fullName"), "created at": a.get("date"), "post id": a.get("id")}
+            for a in d.get("actions") or [] if a.get("type") == "commentCard" and (a.get("data") or {}).get("text")]
+    return out, [{k: v for k, v in x.items() if v} for x in says if x["item id"]]
 
 
 def asana(m, xs):
@@ -694,7 +712,8 @@ def _rows_of(m, path, extra, tell):
         except ValueError as e:
             raise m.Stop("That JSON is damaged: %s" % e)
         if isinstance(d, dict) and isinstance(d.get("cards"), list) and isinstance(d.get("lists"), list):
-            return trello(m, d), "Trello", d.get("name") or name, []
+            out, says = trello(m, d, tell)
+            return out, "Trello", d.get("name") or name, says
         xs = d.get("data") if isinstance(d, dict) else d
         if isinstance(xs, list) and xs and all(isinstance(x, dict) and "gid" in x for x in xs):
             return asana(m, xs), "Asana", name, []
@@ -746,7 +765,9 @@ def run(m, P, a):
     NOW = date.fromisoformat(m.iso(P.today))
     rows, kind, name, says = rows_of(m, a.file, extra, tell)
     gone = [r for r in rows if m.fold(r.get("archived") or "") in DONE]
-    rows = [r for r in rows if r not in gone] if gone else rows
+    tell["archived"] += [r["title"] for r in gone]
+    gone = set(map(id, gone))
+    rows = [r for r in rows if id(r) not in gone]
     if not rows:
         raise m.Stop("No tasks found. The file needs a header row with a name column (Name, Task or Title) and at least one more. If yours is called something else: --map \"Its name=title\"")
     for r in rows:
@@ -775,10 +796,12 @@ def run(m, P, a):
     dots = any("." in x[0] for x in slashed)
     dmy = len(first) > len(second) or not second and (wrong[1] < wrong[0] or not wrong[1] and (foreign or dots or any(int(x[1]) > 12 for x in short)))
     unsure = slashed and not first and not second and not foreign and not dots
+    full_ = sorted(filter(None, (day(r.get(k), dmy) for r in rows for k in ("due", "start"))))
+    near = date.fromisoformat(full_[len(full_) // 2]) - timedelta(60) if full_ else NOW  # a date without a year belongs with the others in the file
     shown = lambda xs: ", ".join(list(dict.fromkeys(xs))[:6]) + (" and more" if len(dict.fromkeys(xs)) > 6 else "")
 
     def read(v, k):  # a date, and a line about it where something was assumed
-        d, how = when(v, dmy, NOW)
+        d, how = when(v, dmy, near)
         if how in ("year", "number"):
             tell[how].append((str(v), d))
         elif how == "time" and kind == "Excel" or how == "time" and not r.get("key"):
@@ -834,6 +857,7 @@ def run(m, P, a):
     def look(s, near):
         """A task named in a link: by key, or by title, nearest first (same project)."""
         s = re.sub(r" \(https?://\S+\)$", "", str(s))  # Notion adds the address
+        s = s[:-2] if re.match(r"^\d+\.0$", s) and s not in keys else s  # a program took the number for a measurement
         if str(s) in keys:
             return keys[str(s)]
         xs = [x for x in ids.get(m.fold(s), []) if x is not near]
@@ -1037,8 +1061,8 @@ def run(m, P, a):
         if tell[k]:
             xs = list(dict.fromkeys(" ".join(x.split()) for x in tell[k]))
             print("  " + (say % ("; ".join(xs[:8])[:900] + (" and %d more" % (len(xs) - 8) if len(xs) > 8 else ""))).replace("no name:", "no name (%d):" % len(xs) if k == "nameless" else "no name:"))
-    if gone:
-        print("  %s archived there, left out: %s" % (m.many(len(gone), "task"), shown(r["title"] for r in gone)))
+    if tell["archived"]:
+        print("  %s archived there, left out: %s" % (m.many(len(tell["archived"]), "task"), shown(tell["archived"])))
     if tell["year"]:
         print("  dates without a year were read as the nearest one: " + shown("%s as %s" % x for x in tell["year"]))
     if tell["number"]:

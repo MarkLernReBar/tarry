@@ -617,5 +617,93 @@ def one(name):
 for _name in SHAPES:
     setattr(Shapes, "test_" + re.sub(r"\W+", "_", _name), one(_name))
 
+class Again(test_tarry.Base):
+    def put(self, name, rows):
+        p = os.path.join(self.tmp.name, name)
+        with open(p, "wb") as f:
+            f.write(rows if isinstance(rows, bytes) else comma(table(rows)))
+        return p
+
+    def test_a_changed_file_updates_what_nobody_touched_here(self):
+        head = "Section|Task|Owner|Due|Status|Notes\n"
+        self.ok("import", self.put("a.csv", head + "Plan|Paint|Ana|2027-01-08||pale\nPlan|Tile|Ben|2027-01-12||\nPlan|Carpet|Ben|2027-01-15||\nPlan|Lamps|Ben|2027-01-16||"))
+        self.ok("set", "Tile", "due=2027-01-20")
+        self.ok("set", "Paint", "days=3")
+        self.ok("delete", "Lamps")
+        out = self.ok("import", self.put("a.csv", head + "Build|Paint|Chi|2027-01-09|Done|\nPlan|Tile|Ana|2027-01-13||\nPlan|Lamps|Ana|2027-01-16||\nPlan|Doors|Ana|2027-01-19||"))
+        self.assertIn("1 task brought in, 3 already here, 2 of them changed in the file and updated", out)
+        self.assertIn("'Tile': due was changed here and in the file; left as it is here (the file says 2027-01-13)", out)
+        self.assertIn("1 task from an earlier copy of this file, not in it now, left as they are: Carpet", out)
+        t = {x["title"]: x for x in json.loads(self.ok("plan", "--all", "--json"))["tasks"]}
+        self.assertEqual([t["Paint"].get(k) for k in ("section", "owner", "due", "status", "days", "notes")], ["Build", "Chi", "2027-01-09", "done", 3, None])
+        self.assertEqual([t["Tile"][k] for k in ("owner", "due")], ["Ana", "2027-01-20"])
+        self.assertEqual(sorted(t), ["Carpet", "Doors", "Paint", "Tile"])
+        self.ok("undo")
+        self.assertEqual(self.ends("Paint")["due"], "2027-01-08")
+
+    def test_done_without_a_day_stays_done_on_the_same_day(self):
+        p = self.put("a.csv", "Task|Status\nPaint|Done\nTile|")
+        self.ok("import", p)
+        self.assertIn("nothing new", self.ok("import", p, day="2027-01-06"))
+        self.assertEqual(self.ends("Paint")["done_at"], test_tarry.DAY)
+
+    def test_two_files_that_both_number_from_one(self):
+        self.ok("import", self.put("a.csv", "ID|Task|Owner\n1|Paint|Ana\n2|Tile|Ben"))
+        self.assertIn("2 tasks brought in", self.ok("import", self.put("b.csv", "ID|Task|Owner\n1|Sing|Ana\n2|Dance|Ben")))
+        self.assertIn("1 of them changed", self.ok("import", self.put("a.csv", "ID|Task|Owner\n1|Paint the hall|Ana\n2|Tile|Ben")))
+        self.assertEqual(sorted(T.label(t) for t in T.live(T.Plan(self.d).S, "task")), ["Dance", "Paint the hall", "Sing", "Tile"])
+
+    def test_thousands_of_rows(self):
+        import time
+        rows = [["ID", "Task", "Owner", "Due", "Status", "Depends on"]] + [["T-%d" % n, "Job %d" % n, "Ana", "2027-%02d-%02d" % (n % 12 + 1, n % 28 + 1), "", "T-%d" % (n - 1) if n % 5 else ""] for n in range(1, 4001)]
+        p, t0 = self.put("big.csv", comma(rows)), time.time()
+        self.assertIn("4000 tasks brought in", self.ok("import", p))
+        self.assertIn("nothing new", self.ok("import", p))
+        self.assertLess(time.time() - t0, 30)
+
+    def test_trello_comments_and_archived_cards(self):
+        d = {"name": "Spring", "lists": [{"id": "l1", "name": "Doing"}, {"id": "l2", "name": "Old", "closed": True}], "members": [{"id": "m1", "fullName": "Ana Ruiz"}], "checklists": [{"idCard": "c1", "checkItems": [{"id": "i1", "name": "Proof", "state": "complete"}]}],
+             "cards": [{"id": "c1", "name": "Copy", "idList": "l1", "idMembers": ["m1"], "due": "2027-01-08T12:00:00.000Z"}, {"id": "c2", "name": "Gone", "idList": "l1", "closed": True}, {"id": "c3", "name": "In an old list", "idList": "l2"}],
+             "actions": [{"id": "a1", "type": "commentCard", "date": "2026-12-20T10:00:00.000Z", "memberCreator": {"fullName": "Ana Ruiz"}, "data": {"text": "Nearly there", "card": {"id": "c1"}}}, {"id": "a2", "type": "updateCard", "data": {"card": {"id": "c1"}}}]}
+        p = self.put("t.json", json.dumps(d).encode())
+        out = self.ok("import", p)
+        self.assertIn("2 tasks brought in, with 1 comment", out)
+        self.assertIn("2 tasks archived there, left out: Gone, In an old list", out)
+        self.assertIn("nothing new", self.ok("import", p))
+
+    def test_columns_in_any_order_under_any_title(self):
+        """Real headers in any mix and order: every named row is a task, its name is right, and every word of it is kept or spoken of."""
+        import random
+        words = "amber birch cedar delta ember fjord grove heron inlet jetty knoll lotus maple north otter pearl quartz ridge slate thorn".split()
+        some = lambda R, n: " ".join(R.choice(words) for _ in range(n))
+        day = lambda R: "2027-%02d-%02d" % (R.randrange(1, 13), R.randrange(1, 29))
+        title = ["Task", "Task Name", "Feature", "Action Item", "TASK TITLE", "To-do", "Deliverable", "Activity Name", "Aufgabe", "Tarea", "User Story", "Headline"]
+        rest = {"owner": (["Owner", "Assigned To", "Who", "TASK OWNER", "Responsable"], lambda R: R.choice(["Ana Ruiz", "Ben Cole", "Chi & Dev"])), "due": (["Due Date", "Deadline", "End Date", "Target Date", "Fecha l\u00edmite"], day), "start": (["Start", "Start Date"], day),
+                "status": (["Status", "Task Status", "Estado"], lambda R: R.choice(["Done", "In progress", "Zigzag 7"])), "size": (["Duration", "Effort", "Estimate (h)"], lambda R: R.choice(["3", "2 days", "XL"])), "a": (["Location"], lambda R: some(R, 2)), "b": (["Vendor"], lambda R: some(R, 1)),
+                "c": (["Budget", "Cost"], lambda R: "$%d" % R.randrange(9000)), "d": (["Comments", "Notes", "Remarks"], lambda R: some(R, 9)), "e": ([""], lambda R: some(R, 2)), "f": (["Date Found", "Reported Date"], day), "g": (["Priority"], lambda R: R.choice(["P1", "Low", "Soon"]))}
+        for seed in range(120):
+            R = random.Random(seed)
+            cols = [(R.choice(title), None)] + [(R.choice(h), make) for h, make in (rest[k] for k in sorted(R.sample(sorted(rest), R.randrange(2, 9)) + ["owner"], key=str))]
+            cols = list(dict((h, (h, x)) for h, x in cols).values())
+            R.shuffle(cols)
+            want, rows = [], [["Plan for %s" % some(R, 2)], []] * R.randrange(2) + [[h for h, _ in cols]]
+            for n in range(R.randrange(4, 12)):
+                want.append("%s %d" % (some(R, 3).capitalize(), n))
+                rows.append([want[-1] if x is None else x(R) if R.random() < .8 or h in ("Owner", "Who") else "" for h, x in cols])
+                if sum(map(bool, rows[-1])) == 1:
+                    rows[-1] = [c or ("Eve" if h in rest["owner"][0] else "") for c, (h, _) in zip(rows[-1], cols)]
+            d = os.path.join(self.tmp.name, "r%d" % seed)
+            self.ok("init", d=d)
+            p = self.put("r%d.csv" % seed, comma(rows, R.choice(",;\t")))
+            out = self.ok("import", p, d=d)
+            S = T.Plan(d).S
+            self.assertEqual(sorted(T.label(t) for t in T.live(S, "task")), sorted(want), (seed, rows[:4]))
+            blob = T.fold(out + json.dumps([x["f"] for x in S.values()], ensure_ascii=False))
+            for r in rows:
+                for c in r if r and r[0] != cols[0][0] else ():
+                    self.assertTrue(T.fold(c) in blob or c in ("Done", "In progress", "3", "2 days", "Low", "Chi & Dev"), (seed, c))
+            self.assertIn("nothing new", self.ok("import", p, d=d))
+
+
 if __name__ == "__main__":
     unittest.main()
