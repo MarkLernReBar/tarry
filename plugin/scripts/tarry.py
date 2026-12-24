@@ -36,6 +36,8 @@ NAME = {"project": "name", "person": "name", "task": "title", "plan": "name", "n
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z\Z", re.A)
 DAY = re.compile(r"^\d{4}-\d\d-\d\d\Z", re.A)
 EVERY = re.compile(r"^[1-9]\d?[dwm]\Z", re.A)
+GAP = re.compile(r"^(start)?([+-]\d{1,3}[dc])?\Z", re.A)  # field gap:<id>, for a link in `after`: +2d working days, +2c calendar days, -3d an overlap, start+5d from the other's start
+GAP_SAID = re.compile(r"^(?P<name>.*?)(?P<head>\s+start)?(?:(?:\s+(?=-)|\s*(?=\+))(?P<sign>[+-])\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<cal>calendar\s+|working\s+)?(?P<unit>d|days?|w|weeks?|h|hrs?|hours?|m|mins?|minutes?|months?))?\s*\Z", re.A | re.I | re.S)
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")  # nothing a person types; some of it can rewrite a terminal
 EPOCH = date(1970, 1, 1).toordinal()
 FAR = 3660  # working days we are willing to look ahead
@@ -90,6 +92,8 @@ def clean(kind, field, v):
         return v if isinstance(v, bool) else None
     if field.startswith("x:"):
         return v if isinstance(v, str) and v and len(v) <= 5000 else None
+    if field.startswith("gap:"):
+        return v if kind == "task" and isinstance(v, str) and v and GAP.match(v) else None
     ty = FIELDS[kind].get(field)
     if isinstance(ty, tuple):
         return v if v in ty and isinstance(v, str) else None
@@ -142,6 +146,19 @@ class State(dict):
         return self.memo[key]
 
 
+def lay(k, old, fs):
+    """Put the fields of one entry over the old ones. A gap lives and dies with its link: taken off by anybody, in any order, it doesn't come back when the link does."""
+    had = old.get("after") or ()
+    for f, v in fs.items():
+        if v is None:
+            old.pop(f, None)
+        elif clean(k, f, v) is not None:
+            old[f] = v
+    if k == "task" and ("after" in fs or any(f.startswith("gap:") for f in fs)):
+        for f in [f for f in old if f.startswith("gap:") and (f[4:] not in (old.get("after") or ()) or (f[4:] not in had and f not in fs))]:
+            del old[f]
+
+
 def replay(events):
     """Everything there is, from the log. {id: {id, k, f, t: created, u: updated, by, pos}}"""
     S = {}
@@ -152,11 +169,7 @@ def replay(events):
         if x["k"] != e["k"]:
             continue
         x["u"] = e["t"]
-        for f, v in e["f"].items():
-            if v is None:
-                x["f"].pop(f, None)
-            elif clean(e["k"], f, v) is not None:
-                x["f"][f] = v
+        lay(e["k"], x["f"], e["f"])
     return State(S)
 
 
@@ -221,26 +234,73 @@ class Calendar:
         return sum(self.free(d, who) for d in range(a, min(b, a + FAR) + 1))
 
 
+@functools.lru_cache(maxsize=4096)
+def gap_of(g):
+    """(from the start and not the end, days, by the calendar) of a gap as it is stored."""
+    head, by = GAP.match(g).groups()
+    return bool(head), int(by[:-1]) if by else 0, bool(by) and by[-1] == "c"
+
+
+def opens(cal, r, g, size):
+    """The first day a link with a gap lets the next task start. `r` is the forecast of the one before; `size` is 0 for a milestone, which falls on the day the wait ends.
+    Working days are the team's: a gap is nobody's work."""
+    head, n, by_cal = gap_of(g)
+    d = r["s"] if head else r["f"]
+    if by_cal:
+        d += n
+    elif n > 0:
+        d = cal.span(d + 1, n, None)
+    elif n < 0:
+        d = cal.span((d if head else cal.step(d, None, -1)) - 1, -n, None, -1)
+    return d if head else d + size
+
+
+def gap_stored(head, sign, n, by_cal):
+    return ("start" if head else "") + ("%s%d%s" % (sign, n, "c" if by_cal else "d") if n else "")
+
+
+def gap_short(g):
+    """A gap as it is written after a name: +2d, +2 calendar days, start +5d."""
+    head, n, by_cal = gap_of(g)
+    return " ".join(filter(None, ("start" if head else "", ("%+d calendar day%s" % (n, "" if abs(n) == 1 else "s") if by_cal else "%+dd" % n) if n else "")))
+
+
+def gap_says(g, name):
+    """A gap in words: 2 calendar days after Plaster ends."""
+    head, n, by_cal = gap_of(g)
+    return "%s %s %s" % (many(abs(n), "calendar day" if by_cal else "working day") + (" after" if n > 0 else " before") if n else "when", name, "starts" if head else "ends")
+
+
+def tied(S, t, d):
+    """The name of a task that `t` waits for, with the gap if there is one."""
+    g = t["f"].get("gap:" + d)
+    return label(S[d]) + (" " + gap_short(g) if g else "")
+
+
 def waits(S):
-    """What each task waits for: its own links, and those of anything it is part of. (ids by task, parts by task)"""
+    """What each task waits for: its own links, and those of anything it is part of. (ids by task, parts by task, gaps by task and id where there are any: a link met twice has both)"""
     return S.once("waits", lambda: _waits(S))
 
 
 def _waits(S):
     T = {t["id"]: t for t in live(S, "task")}
-    kids, out = {}, {}
+    kids, out, gaps = {}, {}, {}
     for t in T.values():
         p = t["f"].get("parent")
         if p in T and p != t["id"]:
             kids.setdefault(p, []).append(t["id"])
     for i in T:
-        xs, j, seen = [], i, set()
+        xs, j, seen, with_gap = [], i, {}, False
         while j in T and j not in seen:
-            seen.add(j)
-            xs += [d for d in T[j]["f"].get("after") or () if d in T and d != i and d not in xs]
-            j = T[j]["f"].get("parent")
+            seen[j] = True
+            f = T[j]["f"]
+            xs += [d for d in f.get("after") or () if d in T and d != i and d not in xs]
+            with_gap = with_gap or any(k.startswith("gap:") for k in f)
+            j = f.get("parent")
         out[i] = xs
-    return out, kids
+        if with_gap:
+            gaps[i] = {d: [T[j]["f"].get("gap:" + d, "") for j in seen if d in (T[j]["f"].get("after") or ())] for d in xs}
+    return out, kids, gaps
 
 
 def up(n):
@@ -255,20 +315,30 @@ def forecast(S, today):
 def _both(S, today):
     F, soon = _forecast(S, today, False), _forecast(S, today, True)
     for i, r in F.items():
-        r["soon"], r["by_soon"] = soon[i]["f"], soon[i]["by"]
+        r["soon"] = soon[i]["f"]
+        for k in ("by", "at", "gap"):
+            r[k + "_soon"] = soon[i][k]
     return F
 
 
 def _forecast(S, today, asap):
     """When everything really happens. {task id: {s, f: first and last day, why, by, late, est, eff}}
     `why` is what set the start: today, start (not before), dep, due (no start given and there is room, so it sits at its promise), until, begun, or done; `by` is the task it waited for.
+    `at` is the task that set the first day, when that isn't what set the last: a part of it, or a link; `gap` is the gap on that link, or "part".
     Parts are inside the task they belong to. If that task has a size of its own, it is the size of the whole, so the parts are not added on top of it."""
     cal, T = Calendar(S), {t["id"]: t for t in live(S, "task")}
-    (after, kids), out, busy = waits(S), {}, set()
+    (after, kids, gaps), out, busy = waits(S), {}, set()
     size, did = {}, {}  # days of work in each task with its parts, and how many of them are behind us
 
     def needs(i):
         return after[i] + kids.get(i, [])
+
+    def links(i, size):
+        """The first day each thing it waits for lets it start: (day, task, gap). Finished work holds nothing up, but paint still has to dry."""
+        for d in after[i]:
+            for g in gaps[i][d] if i in gaps else ("",):
+                if d in out and (g or st(T[d]) != "done"):
+                    yield opens(cal, out[d], g, size) if g else out[d]["f"] + size, d, g
 
     def work(i):
         t = T[i]["f"]
@@ -276,16 +346,16 @@ def _forecast(S, today, asap):
         due, start = num(t.get("due")), num(t.get("start"))
         mine = [k for k in kids.get(i, ()) if k in out and out[k]["dated"]]
         opened = [k for k in mine if st(T[k]) != "done"]
-        last = max(opened, key=lambda k: out[k]["f"], default=None)
+        last, first = max(opened, key=lambda k: out[k]["f"], default=None), min(opened, key=lambda k: out[k]["s"], default=None)
         inside, behind = sum(size[k] for k in mine), sum(did[k] for k in mine)
         sized = "days" in t or "left" in t or "lead" in t
-        r = {"s": None, "f": None, "why": "today", "by": None, "est": sized or last is not None, "dated": True}
+        r = {"s": None, "f": None, "why": "today", "by": None, "at": None, "gap": "", "est": sized or last is not None, "dated": True}
         if state == "done":
             f = num(t.get("done_at"))
             f = today if f is None else f
             r.update(s=min(num(t.get("begun")) if t.get("begun") else f, f), f=f, why="done", eff=0)
         elif last is not None and not sized:  # a heading for its parts
-            r.update(s=min(out[k]["s"] for k in opened), f=max([out[last]["f"]] + [out[d]["f"] for d in after[i] if d in out and st(T[d]) != "done"] + [today]), why="dep", by=last, eff=0)
+            r.update(s=out[first]["s"], f=max([out[last]["f"], today] + [x for x, _, _ in links(i, 0)]), why="dep", by=last, at=first, gap="part", eff=0)
         else:
             n = t.get("days")
             if n is None:
@@ -311,20 +381,20 @@ def _forecast(S, today, asap):
                     f, r["eff"] = cal.span(s, up(n), who) if n else s, t.get("days", 1)
                 r.update(s=s, f=max(f, cal.step(today, who)), why="begun")
             else:
-                gap = 1 if n or lead else 0  # a milestone falls on the day the work before it ends
+                size1 = 1 if n or lead else 0  # a milestone falls on the day the work before it ends
                 s = today
                 if start is not None and start > s:
                     s, r["why"] = start, "start"
                 until = num(t.get("until")) if state == "waiting" else None
                 if until is not None and until > s:
                     s, r["why"] = until, "until"
-                for d in after[i]:
-                    if d in out and st(T[d]) != "done" and out[d]["f"] + gap > s:
-                        s, r["why"], r["by"] = out[d]["f"] + gap, "dep", d
+                for x, d, g in links(i, size1):
+                    if x > s:
+                        s, r["why"], r["by"], r["gap"] = x, "dep", d, g
                 if due is not None and start is None and not asap:
                     b = due - lead + 1 if lead else cal.span(due, up(n), who, -1) if n else due
                     if b > s:
-                        s, r["why"], r["by"] = b, "due", None
+                        s, r["why"], r["by"], r["gap"] = b, "due", None, ""
                 if lead:
                     s = cal.step(s, None)
                     f = s + lead - 1
@@ -334,8 +404,10 @@ def _forecast(S, today, asap):
                 else:
                     f = s
                 r.update(s=s, f=f, eff=0 if lead else t.get("days", 1) if "left" not in t else t["left"])
+                r["at"] = r["by"]
             if last is not None:  # its size is for the whole of it, parts and all: it ends when that is up and every part is done
-                r["s"] = min(r["s"], min(out[k]["s"] for k in opened))
+                if out[first]["s"] < r["s"]:
+                    r.update(s=out[first]["s"], at=first, gap="part")
                 if out[last]["f"] > r["f"]:
                     r.update(f=out[last]["f"], why="dep", by=last)
             if mine:  # the parts are counted by themselves, for whoever does them
@@ -396,7 +468,7 @@ def loop(S, start):
 
 def looped(S):
     """Tasks that may be in a loop: what is left after taking away, over and over, whatever waits for nothing."""
-    after, kids = waits(S)
+    after, kids, _ = waits(S)
     need = {i: set(xs) | set(kids.get(i, ())) for i, xs in after.items()}
     back = {}
     for i, xs in need.items():
@@ -429,10 +501,12 @@ def spare(S, F, p):
 
 def chain(S, F, tid):
     """What the date rests on, first cause first."""
-    path = []
+    path, end, head = [], "_soon" if tid and F[tid]["why"] == "due" else "", False  # head: it is the first day of this one that counts, not the last
     while tid and tid not in path:
         path.append(tid)
-        tid = F[tid]["by_soon" if F[path[0]]["why"] == "due" else "by"]
+        r = F[tid]
+        tid, gap = r[("at" if head else "by") + end], r["gap" + end]
+        head = tid == r["at" + end] and (gap.startswith("start") or head and gap == "part")
     return path[::-1]
 
 
@@ -667,6 +741,38 @@ class Plan:
         near = difflib.get_close_matches(k, [fold(label(x)) for x in pool], 3, 0.5)
         raise Stop("Nothing here is called '%s'.%s" % (ref, " Close: %s" % "; ".join(near) if near else ""))
 
+    def links(self, v):
+        """What to wait for, as {id: gap}, from "Plaster; Plaster +2d; Plaster +2 calendar days; Build -3d; Build start +5d". None: no gap was mentioned."""
+        out = {}
+        for x in v if isinstance(v, list) else [v] if v in self.alias or v in self.S else [y.strip() for y in str(v).split(";")]:
+            i, g = self.link(str(x).strip())
+            out[i] = g if g is not None else out.get(i)
+        return out
+
+    def link(self, ref):
+        m = GAP_SAID.match(ref)
+        if ref in self.alias or ref in self.S or not (m["head"] or m["n"]) or not m["name"]:
+            return self.find(ref, ("task",))["id"], None
+        k, base = fold(ref), fold(m["name"])
+        names = [fold(label(t)) for t in live(self.S, "task")]
+        if any(k in n for n in names):  # a task whose name really ends like that
+            if base in names:
+                raise Stop("'%s' could be a task of that name, or '%s' with a gap. Use the id, such as \"t_abc %s\"." % (ref, m["name"], ref[len(m["name"]):].strip()))
+            return self.find(ref, ("task",))["id"], None
+        n, cal = 0, False
+        if m["n"]:
+            u, cal = fold(m["unit"]), fold(m["cal"] or "") == "calendar"
+            wk = 7 if cal else len(Calendar(self.S).week)
+            n = int(m["n"]) * {"d": 1, "w": wk}.get(u[0], 0) if m["n"].isdigit() else 0
+            if n > 999 or not n and (not m["n"].isdigit() or int(m["n"])):
+                raise Stop("'%s' isn't a gap I know. Write whole days: \"%s +2d\" (working days), \"+2 calendar days\", \"+1w\", \"-3d\" to overlap, or \"start +5d\"." % (ref[len(m["name"]):].strip(), m["name"]))
+        try:
+            return self.find(m["name"], ("task",))["id"], gap_stored(m["head"], m["sign"], n, cal)
+        except Stop:
+            if m["n"]:
+                raise
+            return self.find(ref, ("task",))["id"], None  # "Soft start" that isn't there: say so by its whole name
+
     def binned(self, ref):
         """Something deleted, by its name. None if the name says nothing, so that find can explain."""
         xs = [x for x in self.S.values() if x["f"].get("deleted") and x["k"] in ("task", "project", "person") and fold(label(x)) == fold(ref)]
@@ -737,12 +843,7 @@ class Plan:
         if f in ("project", "parent", "on"):
             return self.find(v, {"project": ("project",), "parent": ("task",)}.get(f, ("task", "project", "person")))["id"]
         if ty == "ids":
-            out = []
-            for x in v if isinstance(v, list) else [v] if v in self.alias or v in self.S else [y.strip() for y in str(v).split(";")]:
-                i = self.find(x, ("task",))["id"]
-                if i not in out:
-                    out.append(i)
-            return out
+            return list(self.links(v))
         if isinstance(ty, tuple):
             s = fold(v)
             s = ALIAS.get(s, s) if ty is STATUS else s
@@ -813,11 +914,7 @@ class Plan:
         S = State(self.S) if self.S is self.S0 else self.S
         x = S.get(e["id"])
         x = dict(x, f=dict(x["f"]), u=e["t"]) if x else {"id": e["id"], "k": e["k"], "f": {}, "t": e["t"], "u": e["t"], "by": e["w"], "pos": len(S)}
-        for f, v in e["f"].items():
-            if v is None:
-                x["f"].pop(f, None)
-            elif clean(e["k"], f, v) is not None:
-                x["f"][f] = v
+        lay(e["k"], x["f"], e["f"])
         S[e["id"]] = x
         return S
 
@@ -825,7 +922,12 @@ class Plan:
         """Turn what was asked into fields, with what follows from them."""
         out = {}
         for f, v in given.items():
-            if f[-1:] in "+-" and FIELDS[kind].get(f[:-1]) in ("ids", "ranges", "days"):
+            if kind == "task" and f.rstrip("+-") == "after" and v not in (None, "", []):
+                cur, named = list(old.get("after") or []), self.links(v)
+                out["after"] = (cur + [i for i in named if i not in cur] if f[-1] == "+" else [i for i in cur if i not in named] if f[-1] == "-" else list(named)) or None
+                if f[-1] != "-":  # after= says all of it, so a link without a gap has none; after+= leaves alone what it doesn't mention
+                    out.update({"gap:" + i: g or None for i, g in named.items() if g is not None or f[-1] != "+"})
+            elif f[-1:] in "+-" and FIELDS[kind].get(f[:-1]) in ("ids", "ranges", "days"):
                 add, cur = self.value(kind, f[:-1], v) or [], list(old.get(f[:-1]) or [])
                 out[f[:-1]] = (cur + [x for x in add if x not in cur] if f[-1] == "+" else [x for x in cur if x not in add]) or None
             else:
@@ -878,6 +980,7 @@ class Plan:
                 f["project"] = self.S[f["parent"]]["f"].get("project")
             i = new_id({"task": "t", "project": "pr", "person": "p"}[do])
             self.put(do, i, {k: v for k, v in f.items() if v is not None}, src)
+            self.gap_note(i, f)
             if op.get("as"):
                 self.alias["$" + str(op["as"]).lstrip("$")] = i
         elif do in ("set", "done", "delete", "restore"):
@@ -909,6 +1012,7 @@ class Plan:
             if f.get("owner") and any(fold(y) == fold(label(self.S[f["owner"]])) for y in also):
                 f["x:Also on it"] = ", ".join(y for y in also if fold(y) != fold(label(self.S[f["owner"]]))) or None
             self.put(x["k"], i, f, src)
+            self.gap_note(i, f)
             if f.get("gone"):
                 F = forecast(self.S, self.today)
                 over = [t for t in live(self.S, "task") if t["f"].get("owner") == i and st(t) != "done" and F[t["id"]]["f"] > num(f["gone"])]
@@ -944,6 +1048,12 @@ class Plan:
             if path and not (was and loop(was, i)):  # two people can each add half of a circle; the way out must stay open
                 raise Stop("Those would wait for each other forever: " + " waits for ".join("'%s'" % label(self.S[p]) for p in path))
         return i
+
+    def gap_note(self, i, f):
+        """Say how a gap was understood: it was read out of a name."""
+        for k, g in f.items():
+            if k.startswith("gap:") and k in self.S[i]["f"]:
+                self.notes.append("link: '%s' can start %s" % (label(self.S[i]), gap_says(g, "'%s'" % label(self.S[k[4:]]))))
 
     def finished(self, t):
         f = t["f"]
@@ -1044,6 +1154,8 @@ def cause(P, F, i):
         if "left" in t["f"]:
             return "%s of work left as of %s" % (many(t["f"]["left"], "day") if t["f"]["left"] == 1 else "%g days" % t["f"]["left"], nice(num(t["f"].get("left_at")) if t["f"].get("left_at") else P.today, P.today))
         return "started %s" % nice(r["s"], P.today)
+    if r["why"] == "dep" and r["by"] == r["at"] and r["gap"] not in ("", "part"):
+        return "can start %s" % gap_says(r["gap"], label(P.S[r["at"]]))
     return {"today": "could start today", "start": "can't start before %s" % nice(num(t["f"].get("start")) if t["f"].get("start") else None, P.today), "until": "waiting on %s until then" % t["f"].get("waiting_on", "something"),
             "due": "placed at its promised date", "dep": "waits for the one before", "done": "done"}[r["why"]]
 
@@ -1053,8 +1165,13 @@ def brief(P, F, me=None):
     T = [t for t in live(P.S, "task") if st(t) != "done" and not paused(P.S, t)]
     has = {t["f"].get("parent") for t in T}
     mine = [t for t in T if me is None or t["f"].get("owner") == me]
-    after = waits(P.S)[0]
-    ready = lambda t: st(t) in ("todo", "doing") and not any(st(P.S[d]) != "done" for d in after[t["id"]]) and t["id"] not in has
+    after, _, gaps = waits(P.S)
+    cal = P.S.once("calendar", lambda: Calendar(P.S))
+
+    def clear(t, d, g):
+        """Whether a link lets it start today. One counted from a start needs that start to have happened."""
+        return opens(cal, F[d], g, 0 if t["f"].get("days") == 0 and not t["f"].get("lead") else 1) <= P.today and (not gap_of(g)[0] or st(P.S[d]) in ("doing", "done")) if g else st(P.S[d]) == "done"
+    ready = lambda t: st(t) in ("todo", "doing") and t["id"] not in has and all(clear(t, d, g) for d in after[t["id"]] for g in (gaps[t["id"]][d] if t["id"] in gaps else ("",)))
     rank = lambda t: (not F[t["id"]]["late"], t["f"].get("prio") != "high", F[t["id"]]["f"] - 2 * down[t["id"]], t["pos"])
     now = [t for t in mine if ready(t) and F[t["id"]]["dated"] and (F[t["id"]]["s"] <= P.today or F[t["id"]]["late"] or st(t) == "doing")]
     down = downstream(P.S, [t["id"] for t in now] + [t["id"] for t in mine if st(t) == "waiting"])
@@ -1152,7 +1269,7 @@ def cmd_plan(P, a):
 
 def show(P, F, t, among, depth, shown):
     shown.add(t["id"])
-    w = [label(P.S[d]) for d in t["f"].get("after") or () if d in P.S and st(P.S[d]) != "done" and not P.S[d]["f"].get("deleted")]
+    w = [tied(P.S, t, d) for d in t["f"].get("after") or () if d in F and (st(P.S[d]) != "done" or F[t["id"]]["at"] == d)]
     print("  " * depth + line(P, F, t) + ("  after: " + "; ".join(w) if w and st(t) != "done" else ""))
     for k in parts_of(P.S, t["id"]):
         if k["id"] in among and k["id"] not in shown and depth < 20:
@@ -1171,7 +1288,8 @@ def cmd_get(P, a):
         for k, head in (("after", "waits for"),):
             for d in x["f"].get(k) or ():
                 if d in F:
-                    print("  %s: %s" % (head, line(P, F, P.S[d], True)))
+                    g = x["f"].get("gap:" + d)
+                    print("  %s: %s%s" % (head, line(P, F, P.S[d], True), ", and can start " + gap_says(g, "it") if g else ""))
         for t in live(P.S, "task"):
             if x["id"] in (t["f"].get("after") or ()):
                 print("  holds up: " + line(P, F, t, True))
@@ -1186,7 +1304,7 @@ def cmd_get(P, a):
                 print("  " + line(P, F, t, True))
     skip = {"title", "name", "owner", "project", "status", "after", "parent", "left_at"}
     for f, v in x["f"].items():
-        if f not in skip:
+        if f not in skip and not f.startswith("gap:"):
             print("  %s: %s" % (f[2:] if f.startswith("x:") else f, v if not isinstance(v, list) else ", ".join(" to ".join(y) if isinstance(y, list) else str(y) for y in v)))
     if x["k"] == "project" and P.S.get(x["f"].get("owner")):
         print("  owner: " + label(P.S[x["f"]["owner"]]))
@@ -1213,20 +1331,26 @@ def cmd_why(P, a):
         print("%s sits at its promised date, %s. The soonest it could be is %s, because:" % (label(P.S[i]), nice(F[i]["f"], P.today), nice(F[i]["soon"], P.today)))
         F = _forecast(P.S, P.today, True)
         for r in F.values():
-            r["by_soon"] = r["by"]
+            r.update({k + "_soon": r[k] for k in ("by", "at", "gap")})
     else:
         print("%s finishes %s because:" % (label(P.S[i]), nice(F[i]["f"], P.today)))
     for n, j in enumerate(chain(P.S, F, i), 1):
         r, away = F[j], ""
         t = P.S[j]
         if t["f"].get("owner") in P.S:
-            hit = [o for o in P.S[t["f"]["owner"]]["f"].get("off") or () if num(o[0]) <= r["f"] and num(o[1]) >= (r["s"] if n == 1 else F[r["by"]]["f"] if r["by"] else r["s"])]
+            hit = [o for o in P.S[t["f"]["owner"]]["f"].get("off") or () if num(o[0]) <= r["f"] and num(o[1]) >= (r["s"] if n == 1 or not r["by"] else min(r["s"], F[r["by"]]["f"]))]
             away = "; %s is away %s" % (P.owner(t), ", ".join("%s to %s" % (nice(num(p)), nice(num(q))) for p, q in hit)) if hit and st(t) != "done" else ""
         print("  %d. %s: %s to %s, %s  (%s%s)" % (n, label(t), nice(r["s"]), nice(r["f"]), P.owner(t) or "nobody", cause(P, F, j), away))
     early = [label(P.S[j]) for j in chain(P.S, F, i) if F[j]["why"] == "due" and j != i]
     if early:
         print("%s sits at its promised date but could be done sooner. If it needn't wait until then, this could finish %s: set a start or a size, or `done`, or take the date off." % (" and ".join("'%s'" % x for x in early), nice(F[i]["soon"], P.today)))
     print("Every other task has some room before it moves this date. To finish sooner, shorten, split or reassign one of these.")
+    gaps = [j for j in chain(P.S, F, i) if F[j]["by"] == F[j]["at"] and F[j]["gap"] not in ("", "part")]
+    if gaps:
+        print("Or change a gap: %s." % "; ".join("'%s' can start %s" % (label(P.S[j]), gap_says(F[j]["gap"], "'%s'" % label(P.S[F[j]["at"]]))) for j in gaps))
+    heads = [label(P.S[F[j]["at"]]) for j in gaps if gap_of(F[j]["gap"])[0]]
+    if heads:
+        print("Of %s only the first day counts here: making it shorter changes nothing." % " and ".join("'%s'" % x for x in heads))
 
 
 def cmd_load(P, a):
@@ -1372,7 +1496,7 @@ def cmd_recent(P, a):
     if a.json:
         return dump([{"change": tx, "when": es[0]["t"], "who": es[0]["w"], "source": es[0].get("src"), "entries": [{"kind": e["k"], "id": e["id"], "name": label(P.S[e["id"]]), "set": e["f"]} for e in es]} for tx, es in list(txs.items())[-max(1, a.n):][::-1]])
     for tx, es in list(txs.items())[-max(1, a.n):][::-1]:
-        what = "; ".join("%s: %s" % (label(P.S[e["id"]])[:50], ", ".join("%s=%s" % (f, "(cleared)" if v is None else P.shown(f, v)) for f, v in list(e["f"].items())[:5])) for e in es[:3])
+        what = "; ".join("%s: %s" % (label(P.S[e["id"]])[:50], ", ".join("%s=%s" % (P.field(f), "(cleared)" if v is None else P.shown(f, v)) for f, v in list(e["f"].items())[:5])) for e in es[:3])
         print("%s  %s  %s  %s%s" % (tx, es[0]["t"][:16].replace("T", " "), es[0]["w"], what, " and %d more" % (len(es) - 3) if len(es) > 3 else ""))
 
 
@@ -1381,10 +1505,13 @@ def _shown(self, f, v):
         return label(self.S[v])
     if f == "after":
         return "; ".join(label(self.S[x]) if x in self.S else x for x in v)
+    if f.startswith("gap:") and clean("task", f, v):
+        return gap_short(v)
     return str(v)[:60]
 
 
 Plan.shown = _shown
+Plan.field = lambda self, f: "gap after " + label(self.S[f[4:]]) if f.startswith("gap:") and f[4:] in self.S else f
 
 
 def undo(P, tx):
@@ -1400,6 +1527,8 @@ def undo(P, tx):
         if i not in before:
             f = {"deleted": True} if not P.S[i]["f"].get("deleted") else {}
         else:
+            if "after" in fs:  # gaps go and come back with their links
+                fs = dict(fs, **{n: None for x in (before, P.S) for n in x[i]["f"] if n.startswith("gap:")})
             f = {n: before[i]["f"].get(n) for n in fs if before[i]["f"].get(n) != P.S[i]["f"].get(n)}
         if f:
             P.put(k, i, f, "undo " + tx)
@@ -1443,6 +1572,7 @@ def cmd_copy(P, a):
                 f[k] = move(t["f"][k])
         if t["f"].get("after"):
             f["after"] = [ids.get(d, d) for d in t["f"]["after"]]
+            f.update({"gap:" + ids.get(k[4:], k[4:]): g for k, g in t["f"].items() if k.startswith("gap:")})
         if t["f"].get("parent"):
             f["parent"] = ids.get(t["f"]["parent"], t["f"]["parent"])
         P.put("task", ids[t["id"]], dict(f, project=new))
@@ -1475,7 +1605,8 @@ def cmd_view(P, a):
         for e in events:
             if e["f"].get("after"):
                 e["f"]["after"] = [x for x in e["f"]["after"] if x in there]
-        more = {"F": [[i, {k: (r[k] if k not in ("by", "by_soon") or r[k] in there else None) for k in r if k != "eff"}] for i, r in F.items() if i in there]}
+        told = lambda k, v: v if k[:2] not in ("by", "at") or v in there else None  # how long a gap is stays inside, like the sizes
+        more = {"F": [[i, {k: told(k, v) if k[:3] != "gap" else re.sub("[+-].*", "", v) for k, v in r.items() if k != "eff"}] for i, r in F.items() if i in there]}
     j = json.dumps(dict(more, events=events, today=iso(P.today)), ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     h = read("index.html").replace('<link rel="stylesheet" href="look.css" />', "<style>" + read("look.css") + "</style>").replace('<script src="core.js"></script>', "<script>window.TARRY_VIEW=" + j + "</script><script>" + read("core.js") + "</script>")
     out = a.out or os.path.join(P.root, "out", "plan.html")
@@ -1490,6 +1621,9 @@ def cmd_export(P, a):
     F = forecast(P.S, P.today)
     own = sorted({k for t in live(P.S, "task") for k in t["f"] if k.startswith("x:")})
     head = ["Task ID", "Name", "Section/Column", "Status", "Assignee", "Assignee Email", "Start Date", "Due Date", "Completed At", "Days", "Calendar Days", "Forecast Start", "Forecast Finish", "Projects", "Parent task", "Blocked By (Dependencies)", "Priority", "Notes", "Comments"]
+    gaps_of = lambda t: "; ".join(tied(P.S, t, d) for d in t["f"].get("after") or () if "gap:" + d in t["f"] and d in P.S)
+    gapped = any(k.startswith("gap:") for t in live(P.S, "task") for k in t["f"])
+    head += ["Blocked By with Gaps"] if gapped else []  # by itself: other tools look for plain names in the column before it
     head += [k[2:] + (" (yours)" if k[2:] in head else "") for k in own]
     lab = lambda i: label(P.S[i]) if i in P.S else ""
     said = {}
@@ -1499,7 +1633,7 @@ def cmd_export(P, a):
     for t in live(P.S, "task"):
         f, r = t["f"], F[t["id"]]
         rows.append([t["id"], label(t), f.get("section", ""), SAY[st(t)], P.owner(t) or "", P.S[f["owner"]]["f"].get("email", "") if f.get("owner") in P.S else "", f.get("start", ""), f.get("due", ""), f.get("done_at", ""), f.get("days", ""), f.get("lead", ""),
-                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + [f.get(k, "") for k in own])
+                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + [f.get(k, "") for k in own])
     if a.out and a.out.lower().endswith(".xlsx"):
         sheet(a.out, head, rows)
     else:

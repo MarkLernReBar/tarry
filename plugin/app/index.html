@@ -95,6 +95,7 @@
       .due.pass { border-color: var(--hot); }
       .tl svg { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1; overflow: visible; }
       .tl path { fill: none; stroke: var(--edge); stroke-width: 1.2; opacity: 0.55; }
+      .tl text { font-size: 13px; fill: var(--dim); text-anchor: end; stroke: var(--raise); stroke-width: 3; paint-order: stroke; }
       .tl path.hot { stroke: var(--ember); opacity: 1; stroke-width: 1.8; }
       .drag #ask { visibility: hidden; }
       #read { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 9; padding: 14px 18px; border-radius: 10px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
@@ -210,6 +211,7 @@
         const nice = (n) => (n === null ? 'no date' : n === today ? 'today' : n === today + 1 ? 'tomorrow' : n === today - 1 ? 'yesterday' : (Math.abs(n - today) > 300 ? fmtY : fmt).format(n * 864e5).replace(/^(\w+), /, '$1 '))
         const st = H.st, label = H.label, who = (t) => { const p = H.person(S, t.f.owner); return p ? label(p) : 'Nobody' }
         const first = (s) => s.split(' ')[0]
+        const tied = (t, d) => label(S.get(d)) + (t.f['gap:' + d] ? ' ' + H.gapShort(t.f['gap:' + d]) : '') // what it waits for, with the gap if there is one
         const proj = (t) => { const p = S.get(t.f.project); return p && !p.f.deleted ? p : null }
         const shown = (t) => !only || t.f.project === only
         const writer = () => (H.person(S, me) ? label(S.get(me)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page' : 'page')
@@ -421,7 +423,7 @@
           const b = H.brief(S, F, today, H.person(S, me) ? me : null), f = (k) => b[k].filter(shown)
           const behind = (t) => (b.down.get(t.id) ? many(b.down.get(t.id), 'task') + ' behind it' : '')
           const on = (t) => 'on ' + (t.f.waiting_on || 'something not written down') + (t.f.until ? ', until ' + nice(H.num(t.f.until)) : '')
-          const after = (t) => { const d = (t.f.after || []).map((i) => S.get(i)).find((x) => x && !x.f.deleted && st(x) !== 'done'); return d ? 'after ' + label(d) : '' }
+          const after = (t) => { const d = (t.f.after || []).map((i) => S.get(i)).find((x) => x && !x.f.deleted && (st(x) !== 'done' || F.get(t.id).at === x.id)); return d ? 'after ' + tied(t, d.id) : '' }
           const L = [group('Do now', f('now'), behind), group('Late, but not ready to start', f('late'), after)], R = [group('Waiting on someone', f('waiting'), on), group('Next 7 days', f('soon'), after), group('Nobody\'s job yet', f('nobody')), group('No news for a week', f('quiet'))]
           if (![...L, ...R].some(Boolean)) return [el('div', { class: 'empty' }, el('h2', {}, 'Nothing needs you today'), el('p', { class: 'dim' }, 'The timeline shows what is coming.'))]
           return [el('div', { class: 'cols' }, el('div', {}, L.some(Boolean) ? L : el('p', { class: 'dim' }, 'Nothing is ready to start today.')), el('div', {}, R))]
@@ -491,13 +493,19 @@
             const hot = new Set()
             for (const p of H.live(S, 'project')) { const [e, last] = H.projectEnd(S, G, p.id); if (last && G.get(last).late) { const c = H.chain(G, last); c.forEach((i, n) => n && hot.add(c[n - 1] + ' ' + i)) } }
             svg.replaceChildren()
+            const mark = (tag) => svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', tag)), says = new Map()
             for (const t of shownT) for (const d of t.f.after || []) {
-              const p = bars.get(d), q = bars.get(t.id)
+              const p = bars.get(d), q = bars.get(t.id), g = t.f['gap:' + d], head = g && g.startsWith('start')
               if (!p || !q || d === t.id) continue
-              const y1 = rowY.get(d), y2 = rowY.get(t.id), x1 = p.at[0], x2 = q.at[1] - (q.zero ? 8 : 0), path = document.createElementNS('http://www.w3.org/2000/svg', 'path'), m = Math.max(x1 + 7, x2 - 9), up = y2 < y1 ? -1 : 1
-              path.setAttribute('d', x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - 19 * up}H${x2 - 7}V${y2}H${x2}`)
+              const y1 = rowY.get(d), y2 = rowY.get(t.id), x1 = p.at[head ? 1 : 0] - (head && p.zero ? 8 : 0), x2 = q.at[1] - (q.zero ? 8 : 0), path = mark('path'), m = Math.max(x1 + 7, x2 - 9), up = y2 < y1 ? -1 : 1
+              if (g) says.set(t.id, [...(says.get(t.id) || []), H.gapShort(g)])
+              path.setAttribute('d', head ? `M${x1} ${y1}H${Math.min(x1, x2) - 9}V${y2}H${x2}` : x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - 19 * up}H${x2 - 7}V${y2}H${x2}`)
               if (hot.has(d + ' ' + t.id)) path.setAttribute('class', 'hot')
-              svg.append(path)
+            }
+            for (const [i, xs] of says) { // the gap, once, in the empty space before the bar it holds back
+              const e = mark('text'), q = bars.get(i)
+              e.setAttribute('x', q.at[1] - (q.zero ? 22 : 14)); e.setAttribute('y', rowY.get(i) + 4)
+              e.textContent = xs.join(', ')
             }
           }
           place(F)
@@ -579,7 +587,26 @@
           const ok = (j) => S.get(j) && !S.get(j).f.deleted && S.get(j).k === 'task'
           const chain = r.dated && st(t) !== 'done' ? H.chain(F, i).filter((j) => j !== i) : []
           const holds = H.live(S, 'task').filter((x) => (x.f.after || []).includes(i)), parts = H.partsOf(S, i), notes = H.live(S, 'note').filter((n) => n.f.on === i).reverse()
-          const add = el('select', { onchange: (e) => { const v = e.target.value; e.target.blur(); if (v) set('after', [...(f.after || []).filter(ok), v]) } }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).slice(0, 400).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : ''))))
+          const waitsFor = () => H.linksOf(t).filter((x) => ok(x.split(' ')[0]))
+          /* The gap of one link: a line that says it, and a small form behind it. */
+          const gap = (li, j) => {
+            const g = f['gap:' + j] || '', m = /^(start)?([+-]\d+)?([dc])?$/.exec(g), KIND = { '+d': 'working days after it ends', '+c': 'calendar days after it ends', '-d': 'working days before it ends', '-c': 'calendar days before it ends', 's+d': 'working days after it starts', 's+c': 'calendar days after it starts', 's-d': 'working days before it starts', 's-c': 'calendar days before it starts' }
+            const k = (m[1] ? 's' : '') + (Number(m[2]) < 0 ? '-' : '+') + (m[3] || 'd'), n = el('input', { type: 'number', min: 0, max: 999, step: 1, value: String(Math.abs(Number(m[2] || 0))), 'aria-label': 'How many days', style: { width: '84px', margin: 0 } })
+            const kind = el('select', { 'aria-label': 'Counted how', style: { flex: '1', width: 'auto', minWidth: '236px', margin: 0 } }, Object.entries(KIND).filter(([x]) => x === k || !['-c', 's-d', 's-c'].includes(x)).map(([x, s]) => el('option', { value: x }, s)))
+            kind.value = k
+            const form = el('form', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', flex: '1 0 100%', alignItems: 'center' }, onsubmit: (e) => {
+              e.preventDefault()
+              if (!n.reportValidity()) return
+              document.activeElement.blur()
+              const d = Math.abs(Number(n.value)), v = kind.value
+              set('gap:' + j, (v[0] === 's' ? 'start' : '') + (d ? v.slice(-2, -1) + d + v.slice(-1) : '') || null)
+              if (open === i) sheet(i)
+            } }, n, kind, el('button', {}, 'Save'))
+            li.style.flexWrap = 'wrap'
+            li.append(form)
+            n.focus(); n.select()
+          }
+          const add = el('select', { onchange: (e) => { const v = e.target.value; e.target.blur(); if (v) set('after', [...waitsFor(), v]) } }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).slice(0, 400).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : ''))))
           const title = el('textarea', { class: 't', rows: 1, disabled: !ed, 'aria-label': 'Title', onchange: (e) => { const v = e.target.value.trim(); e.target.blur(); if (v) set('title', v); else e.target.value = label(t) } })
           title.value = label(t)
           fill(box, el('button', { class: 'x', 'aria-label': 'Close', onclick: shut }, '\u00d7'), title, el('div', { class: 'dim' }, [proj(t) ? label(proj(t)) : 'No project', f.section].filter(Boolean).join(', ')),
@@ -587,7 +614,7 @@
             el('div', { class: 'f' }, fld('Status', sel('status', [['todo', 'To do'], ['doing', 'Doing'], ['waiting', 'Waiting'], ['done', 'Done']])), fld('Owner', sel('owner', [['', 'Nobody'], ...H.live(S, 'person').map((p) => [p.id, label(p)])])),
               fld('Promised', inp('due', 'date')), t.f.lead ? fld('Takes, in calendar days', inp('lead', 'number', { min: 1, step: 1 })) : st(t) === 'doing' ? fld('Days of work left', inp('left', 'number', { min: 0.25, step: 'any' })) : fld('Size, in days', inp('days', 'number', { min: 0, step: 'any' })),
               st(t) === 'waiting' ? [fld('Waiting on', inp('waiting_on', 'text')), fld('Expected', inp('until', 'date'))] : fld('Not before', inp('start', 'date')), fld('Priority', sel('prio', [['', 'Normal'], ['high', 'High'], ['low', 'Low']]))),
-            (f.after || []).some(ok) || ed ? el('h3', {}, 'Waits for') : '', el('ul', {}, (f.after || []).filter(ok).map((j) => el('li', {}, link(j), el('span', {}, when(S.get(j)), ed ? el('button', { 'aria-label': 'Stop waiting for ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: () => set('after', f.after.filter((x) => x !== j && ok(x))) }, 'remove') : '')))), ed ? add : '',
+            (f.after || []).some(ok) || ed ? el('h3', {}, 'Waits for') : '', el('ul', {}, (f.after || []).filter(ok).map((j) => el('li', {}, el('span', { style: { flex: '1 1 0', minWidth: 0 } }, link(j), f['gap:' + j] ? el('small', { class: 'dim', style: { display: 'block' } }, 'can start ' + H.gapSays(f['gap:' + j], 'it')) : ''), el('span', { style: { whiteSpace: 'nowrap' } }, when(S.get(j)), ed ? el('button', { 'aria-label': 'Gap after ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: (e) => { const li = e.currentTarget.closest('li'); if (li.querySelector('form')) li.querySelector('form').remove(); else gap(li, j) } }, 'gap') : '', ed ? el('button', { 'aria-label': 'Stop waiting for ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: () => set('after', waitsFor().filter((x) => x.split(' ')[0] !== j)) }, 'remove') : '')))), ed ? add : '',
             holds.length ? [el('h3', {}, 'Holds up'), el('ul', {}, holds.map((x) => el('li', {}, link(x.id), when(x))))] : '', parts.length ? [el('h3', {}, 'Parts'), el('ul', {}, parts.map((x) => el('li', {}, link(x.id), when(x))))] : '',
             el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || first(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
             ed ? el('textarea', { placeholder: 'Write a note', 'aria-label': 'Write a note', onchange: (e) => { const v = e.target.value.trim(); e.target.blur(); if (v) act([{ do: 'note', on: i, text: v }], 'Noted') } }) : '',
@@ -603,14 +630,14 @@
         function context(q) {
           const words = q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [], T = H.live(S, 'task'), hit = (t) => words.filter((w) => (label(t) + ' ' + who(t) + ' ' + (proj(t) ? label(proj(t)) : '')).toLowerCase().includes(w)).length
           const pick = T.map((t) => [hit(t) * 3 + (st(t) === 'done' ? 0 : 2) + (t.f.owner === me ? 1 : 0), t]).sort((a, b) => b[0] - a[0] || a[1].pos - b[1].pos).slice(0, 220).map((x) => x[1])
-          const line = (t) => { const r = F.get(t.id), f = t.f; return { id: t.id, title: label(t), project: f.project, status: st(t), owner: f.owner, promised: f.due, days: f.days, lead: f.lead, left: f.left, not_before: f.start, forecast: r.dated ? H.iso(r.f) : undefined, late: r.late || undefined, after: f.after, part_of: f.parent, waiting_on: f.waiting_on, notes: f.notes && f.notes.slice(0, 160) } }
+          const line = (t) => { const r = F.get(t.id), f = t.f; return { id: t.id, title: label(t), project: f.project, status: st(t), owner: f.owner, promised: f.due, days: f.days, lead: f.lead, left: f.left, not_before: f.start, forecast: r.dated ? H.iso(r.f) : undefined, late: r.late || undefined, after: f.after && H.linksOf(t), part_of: f.parent, waiting_on: f.waiting_on, notes: f.notes && f.notes.slice(0, 160) } }
           const L = H.loads(S, F, today, 3)
           return { today: H.iso(today) + ' ' + fmt.format(today * 864e5).slice(0, 3), i_am: H.person(S, me) ? me : 'not chosen', people: H.live(S, 'person').map((p) => ({ id: p.id, name: label(p), away: p.f.off, last_day: p.f.gone, days_of_work_next_weeks: (L.get(p.id) || []).map((w) => Math.round(w.work * 10) / 10 + ' of ' + w.room) })),
             projects: H.live(S, 'project').map((p) => { const [e, last] = H.projectEnd(S, F, p.id); return { id: p.id, name: label(p), status: p.f.status || 'active', promised: p.f.due, forecast: H.iso(e), working_days_to_spare: H.spare(S, F, p), date_rests_on: last ? H.chain(F, last).map((i) => label(S.get(i))) : [] } }), tasks: pick.map(line), tasks_not_listed: T.length - pick.length }
         }
         const RULES = `You keep a project plan. Turn what the person says into steps, or answer their question from the plan. Reply with JSON only: {"say": "...", "steps": [...]}.
 Steps: {"do":"task","as":"a","set":{...}} | {"do":"project","as":"p","set":{"name","goal","due"}} | {"do":"person","as":"n","set":{"name"}} | {"do":"set","ref":ID,"set":{...}} | {"do":"done","ref":ID,"set":{"done_at":DATE}} | {"do":"note","on":ID,"text":"..."} | {"do":"delete","ref":ID}.
-Task fields: title, project, section, owner, parent (ids), status (todo, doing, waiting, done), due (a date somebody promised), start (not before), days (size in working days; 0 is a milestone), lead (calendar days that pass whoever is there, such as a printer or a permit; instead of days), left (working days of work left, when it is under way), after (list of every id it waits for; replaces the old list), waiting_on, until, prio (high, low), every (1w, 2w, 1m), notes. Person: name, off ([[from, to], ...] time away; replaces the old list), gone (last day, if they are leaving; work after it needs a new owner). null clears a field.
+Task fields: title, project, section, owner, parent (ids), status (todo, doing, waiting, done), due (a date somebody promised), start (not before), days (size in working days; 0 is a milestone), lead (calendar days that pass whoever is there, such as a printer or a permit; instead of days), left (working days of work left, when it is under way), after (list of every id it waits for; replaces the old list), each with its gap if it has one, as one string: "ID +2d" (starts 2 working days after it ends), "ID +2 calendar days" (drying, curing, a notice period), "ID -3d" (starts 3 working days before it ends), "ID start +5d" (5 working days after it starts), waiting_on, until, prio (high, low), every (1w, 2w, 1m), notes. Person: name, off ([[from, to], ...] time away; replaces the old list), gone (last day, if they are leaving; work after it needs a new owner). null clears a field.
 Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only ids from the plan.
 - "It needs three more days" is left: 3. "It slipped a week" on something not started is a later start, not a new due. Change due only when they say the promise itself changed.
 - Never invent a size, date, owner or link. If you had to guess one, say so in "say". If you can't tell which task they mean, ask in "say" and give no steps.
@@ -622,7 +649,7 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
           const x = S1.get(e.id), n = (v) => (S1.get(v) ? label(S1.get(v)) : v), W = { due: 'promised', start: 'not before', days: 'size', lead: 'takes', gone: 'last day', left: 'days left', after: 'waits for', off: 'away', waiting_on: 'waiting on', prio: 'priority', done_at: '', begun: '', left_at: '' }
           if (e.k === 'note') return 'Note on ' + n(e.f.on) + ': ' + e.f.text
           if (e.f.deleted) return 'Delete ' + label(x)
-          const bits = Object.entries(e.f).filter(([k]) => W[k] !== '' && !['title', 'name'].includes(k)).map(([k, v]) => (W[k] || k.replace(/^x:/, '')) + ' ' + (v === null ? 'cleared' : k === 'after' ? v.map(n).join(', ') : k === 'off' ? v.map((r) => r.join(' to ')).join(', ') : ['owner', 'project', 'parent'].includes(k) ? n(v) : ['due', 'start', 'until', 'gone'].includes(k) ? nice(H.num(v)) : k === 'days' && !v ? 'milestone' : ['days', 'lead', 'left'].includes(k) ? many(v, 'day') : String(v)))
+          const bits = Object.entries(e.f).filter(([k]) => W[k] !== '' && !['title', 'name'].includes(k)).map(([k, v]) => k.startsWith('gap:') ? 'can start ' + H.gapSays(v || '', n(k.slice(4))) : (W[k] || k.replace(/^x:/, '')) + ' ' + (v === null ? 'cleared' : k === 'after' ? v.map(n).join(', ') : k === 'off' ? v.map((r) => r.join(' to ')).join(', ') : ['owner', 'project', 'parent'].includes(k) ? n(v) : ['due', 'start', 'until', 'gone'].includes(k) ? nice(H.num(v)) : k === 'days' && !v ? 'milestone' : ['days', 'lead', 'left'].includes(k) ? many(v, 'day') : String(v)))
           return (S.has(e.id) ? '' : 'New ' + e.k + ': ') + label(x) + (bits.length ? ', ' + bits.join(', ') : '')
         }
         async function submit(q) {

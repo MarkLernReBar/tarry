@@ -597,9 +597,8 @@ class Layouts(Base):
                             '3,,1.2,Mark,3 days,Mon 1/18/27 8:00 AM,Wed 1/20/27 5:00 PM,2,30%,Ben\n4,,1.3,Wall,2 wks,Thu 1/21/27 8:00 AM,Wed 2/3/27 5:00 PM,3FS+2 days,0%,\n5,,1.4,Curing,20 edays,Thu 2/4/27 8:00 AM,Wed 2/24/27 5:00 PM,"4,3SS",0%,\n')
         self.assertEqual([t[x]["status"] for x in ("Level", "Mark", "Wall")], ["done", "doing", "todo"])
         self.assertEqual([t["Wall"]["days"], t["Curing"]["lead"], t["Level"]["owner"]], [10, 20, "Ana"])
-        self.assertEqual([t["Wall"]["after"], t["Curing"]["after"], t["Wall"]["parent"]], [[t["Mark"]["id"]], [t["Wall"]["id"]], t["Works"]["id"]])
-        self.assertIn("gap of +2 days", out)
-        self.assertIn("by its start", out)
+        self.assertEqual([t["Wall"]["after"], t["Curing"]["after"], t["Wall"]["parent"]], [[t["Mark"]["id"]], [t["Wall"]["id"], t["Mark"]["id"]], t["Works"]["id"]])
+        self.assertEqual([t["Wall"]["gap:" + t["Mark"]["id"]], t["Curing"]["gap:" + t["Mark"]["id"]]], ["+2d", "start"])
         self.ok("export", "--out", os.path.join(self.tmp.name, "back.xlsx"))  # and out, and in again somewhere else
         d = os.path.join(self.tmp.name, "other")
         self.ok("init", d=d)

@@ -15,6 +15,7 @@
   }
   const NAME = { project: 'name', person: 'name', task: 'title', plan: 'name', note: 'text' }
   const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/
+  const GAP = /^(start)?(?:([+-]\d{1,3})([dc]))?$/ // field gap:<id>, for a link in after: +2d working days, +2c calendar days, -3d an overlap, start+5d from the other's start
   const FAR = 3660
   class Stop extends Error {}
 
@@ -31,6 +32,7 @@
   function clean(kind, f, v) {
     if (f === 'deleted') return typeof v === 'boolean'
     if (f.startsWith('x:')) return text(v, 5000)
+    if (f.startsWith('gap:')) return kind === 'task' && typeof v === 'string' && v !== '' && GAP.test(v)
     const ty = own(FIELDS[kind], f) ? FIELDS[kind][f] : null
     if (Array.isArray(ty)) return ty.includes(v)
     if (ty === 's' || ty === 'id') return text(v, 20000)
@@ -70,11 +72,16 @@
   function apply(x, e) {
     if (x.k !== e.k) return
     x.u = e.t
+    const had = x.f.after || []
     for (const f of Object.keys(e.f)) {
       if (e.f[f] === null) delete x.f[f]
       else if (clean(e.k, f, e.f[f])) x.f[f] = e.f[f]
     }
+    // a gap lives and dies with its link: taken off by anybody, in any order, it doesn't come back when the link does
+    if (e.k === 'task' && Object.keys(e.f).some((f) => f === 'after' || f.startsWith('gap:')))
+      for (const f of gapsIn(x.f)) if (!(x.f.after || []).includes(f.slice(4)) || (!had.includes(f.slice(4)) && !own(e.f, f))) delete x.f[f]
   }
+  const gapsIn = (f) => Object.keys(f).filter((k) => k.startsWith('gap:'))
   const birth = (e, pos) => ({ id: e.id, k: e.k, f: {}, t: e.t, u: e.t, by: e.w, pos })
 
   /* events in, {id: thing} out */
@@ -125,15 +132,47 @@
       for (let d = a; d <= Math.min(b, a + FAR); d++) n += free(d, who)
       return n
     }
-    return { free, step, span, count }
+    return { free, step, span, count, week: week.size }
   }
+
+  /* A gap as it is stored: [from the start and not the end, days, by the calendar] */
+  function gapOf(g) {
+    const m = GAP.exec(g)
+    return [!!m[1], Number(m[2] || 0), m[3] === 'c']
+  }
+  /* The first day a link with a gap lets the next task start. size is 0 for a milestone, which falls on the day the wait ends. Working days are the team's: a gap is nobody's work. */
+  function opens(cal, r, g, size) {
+    const [head, n, byCal] = gapOf(g)
+    let d = head ? r.s : r.f
+    if (byCal) d += n
+    else if (n > 0) d = cal.span(d + 1, n)
+    else if (n < 0) d = cal.span((head ? d : cal.step(d, undefined, -1)) - 1, -n, undefined, -1)
+    return head ? d : d + size
+  }
+  /* As it is written after a name (+2d, +2 calendar days, start +5d), in words (2 calendar days after Plaster ends), and read back. */
+  function gapShort(g) {
+    const [head, n, byCal] = gapOf(g), s = (n < 0 ? '' : '+') + n
+    return [head ? 'start' : '', n ? (byCal ? s + ' calendar day' + (Math.abs(n) === 1 ? '' : 's') : s + 'd') : ''].filter(Boolean).join(' ')
+  }
+  function gapSays(g, name) {
+    const [head, n, byCal] = gapOf(g), k = Math.abs(n)
+    return (n ? k + (byCal ? ' calendar day' : ' working day') + (k === 1 ? '' : 's') + (n > 0 ? ' after ' : ' before ') : 'when ') + name + (head ? ' starts' : ' ends')
+  }
+  function gapRead(s, week) {
+    const m = /^(start)?\s*(?:([+-])\s*(\d+)\s*(calendar\s+|working\s+)?(d|days?|w|weeks?))?$/i.exec(s.trim()), cal = m && /^c/i.test(m[4] || '')
+    const n = m && m[3] ? Number(m[3]) * (/^w/i.test(m[5]) ? (cal ? 7 : week) : 1) : 0
+    if (!m || n > 999) throw new Stop('"' + s + '" isn\'t a gap: write +2d, +2 calendar days, -3d or start +5d')
+    return (m[1] ? 'start' : '') + (n ? m[2] + n + (cal ? 'c' : 'd') : '')
+  }
+  /* What a task waits for, as change() takes it: ids, each with its gap. */
+  const linksOf = (t) => (t.f.after || []).map((d) => (own(t.f, 'gap:' + d) ? d + ' ' + gapShort(t.f['gap:' + d]) : d))
 
   const forecast = (S, today) => S.once('forecast ' + today, () => both(S, today))
   function both(S, today) {
     const F = pass(S, today, false), soon = pass(S, today, true)
     for (const [i, r] of F) {
       r.soon = soon.get(i).f
-      r.by_soon = soon.get(i).by
+      for (const k of ['by', 'at', 'gap']) r[k + '_soon'] = soon.get(i)[k]
     }
     return F
   }
@@ -147,34 +186,44 @@
   }
   const waits = (S) => S.once('waits', () => waited(S))
   function waited(S) {
-    const T = new Map(live(S, 'task').map((t) => [t.id, t])), after = new Map()
+    const T = new Map(live(S, 'task').map((t) => [t.id, t])), after = new Map(), gaps = new Map() // gaps: by task and id, where there are any; a link met twice has both
     for (const i of T.keys()) {
       const xs = [], seen = new Set()
+      let any = false
       for (let j = i; T.has(j) && !seen.has(j); j = T.get(j).f.parent) {
         seen.add(j)
+        any = any || gapsIn(T.get(j).f).length > 0
         for (const d of new Set(T.get(j).f.after || [])) if (T.has(d) && d !== i && !xs.includes(d)) xs.push(d)
       }
       after.set(i, xs)
+      if (any) gaps.set(i, new Map(xs.map((d) => [d, [...seen].map((j) => T.get(j).f).filter((f) => (f.after || []).includes(d)).map((f) => f['gap:' + d] || '')])))
     }
-    return { T, after, kids: children(T) }
+    return { T, after, gaps, kids: children(T) }
   }
   function pass(S, today, asap) {
-    const cal = calendar(S), { T, after, kids } = waits(S), out = new Map(), busy = new Set()
+    const cal = calendar(S), { T, after, gaps, kids } = waits(S), out = new Map(), busy = new Set()
     const needs = (i) => [...after.get(i), ...(kids.get(i) || [])]
     const size = new Map(), did = new Map() // days of work in each task with its parts, and how many of them are behind us
     const sum = (ks, of) => ks.reduce((a, k) => a + of(k), 0)
+    /* The first day each thing it waits for lets it start: [day, task, gap]. Finished work holds nothing up, but paint still has to dry. */
+    function links(i, size) {
+      const xs = []
+      for (const d of after.get(i)) if (out.has(d)) for (const g of gaps.has(i) ? gaps.get(i).get(d) : ['']) if (g || st(T.get(d)) !== 'done') xs.push([g ? opens(cal, out.get(d), g, size) : out.get(d).f + size, d, g])
+      return xs
+    }
     function work(i) {
       const t = T.get(i).f, who = t.owner, state = t.status || 'todo', due = num(t.due), start = num(t.start)
       const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), opened = mine.filter((k) => st(T.get(k)) !== 'done')
       const last = opened.length ? opened.reduce((a, b) => (out.get(b).f > out.get(a).f ? b : a)) : null
       const inside = sum(mine, (k) => size.get(k)), behind = sum(mine, (k) => did.get(k)), sized = own(t, 'days') || own(t, 'left') || own(t, 'lead')
-      const first = () => opened.reduce((a, k) => Math.min(a, out.get(k).s), Infinity)
-      const r = { s: null, f: null, why: 'today', by: null, est: sized || last !== null, dated: true }
+      const first = opened.length ? opened.reduce((a, b) => (out.get(b).s < out.get(a).s ? b : a)) : null
+      // at: the task that set the first day, a part of it or a link; gap: the gap on that link, or "part"
+      const r = { s: null, f: null, why: 'today', by: null, at: null, gap: '', est: sized || last !== null, dated: true }
       if (state === 'done') {
         const f = num(t.done_at) === null ? today : num(t.done_at)
         Object.assign(r, { s: Math.min(num(t.begun) === null ? f : num(t.begun), f), f, why: 'done', eff: 0 })
       } else if (last !== null && !sized) { // a heading for its parts
-        Object.assign(r, { s: first(), f: after.get(i).filter((d) => out.has(d) && st(T.get(d)) !== 'done').reduce((a, d) => Math.max(a, out.get(d).f), Math.max(out.get(last).f, today)), why: 'dep', by: last, eff: 0 })
+        Object.assign(r, { s: out.get(first).s, f: links(i, 0).reduce((a, x) => Math.max(a, x[0]), Math.max(out.get(last).f, today)), why: 'dep', by: last, at: first, gap: 'part', eff: 0 })
       } else {
         let n = t.days
         if (n === undefined) n = start !== null && due !== null && start <= due ? Math.max(1, cal.count(start, due, who)) : 1
@@ -200,22 +249,20 @@
           }
           Object.assign(r, { s, f: Math.max(f, cal.step(today, who)), why: 'begun' })
         } else {
-          const gap = n || lead ? 1 : 0
           let s = today, f
           if (start !== null && start > s) { s = start; r.why = 'start' }
           const until = state === 'waiting' ? num(t.until) : null
           if (until !== null && until > s) { s = until; r.why = 'until' }
-          for (const d of after.get(i))
-            if (out.has(d) && st(T.get(d)) !== 'done' && out.get(d).f + gap > s) { s = out.get(d).f + gap; r.why = 'dep'; r.by = d }
+          for (const [x, d, g] of links(i, n || lead ? 1 : 0)) if (x > s) { s = x; r.why = 'dep'; r.by = d; r.gap = g }
           if (due !== null && start === null && !asap) {
             const b = lead ? due - lead + 1 : n ? cal.span(due, Math.ceil(n), who, -1) : due
-            if (b > s) { s = b; r.why = 'due'; r.by = null }
+            if (b > s) { s = b; r.why = 'due'; r.by = null; r.gap = '' }
           }
           if (lead) { s = cal.step(s); f = s + lead - 1 } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
-          Object.assign(r, { s, f, eff: lead ? 0 : own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1 })
+          Object.assign(r, { s, f, eff: lead ? 0 : own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1, at: r.by })
         }
         if (last !== null) { // its size is for the whole of it, parts and all: it ends when that is up and every part is done
-          r.s = Math.min(r.s, first())
+          if (out.get(first).s < r.s) Object.assign(r, { s: out.get(first).s, at: first, gap: 'part' })
           if (out.get(last).f > r.f) Object.assign(r, { f: out.get(last).f, why: 'dep', by: last })
         }
         if (mine.length) r.eff = Math.max(0, r.eff - (own(t, 'left') ? sum(mine, (k) => size.get(k) - did.get(k)) : inside)) // the parts are counted by themselves, for whoever does them
@@ -255,8 +302,14 @@
     return end > due ? due - end : S.once('calendar', () => calendar(S)).count(end + 1, due)
   }
   function chain(F, id) {
-    const path = [], by = id && F.get(id).why === 'due' ? 'by_soon' : 'by'
-    while (id && !path.includes(id)) { path.push(id); id = F.get(id)[by] }
+    const path = [], end = id && F.get(id).why === 'due' ? '_soon' : ''
+    let head = false // it is the first day of this one that counts, not the last
+    while (id && !path.includes(id)) {
+      path.push(id)
+      const r = F.get(id), gap = r['gap' + end]
+      id = r[(head ? 'at' : 'by') + end]
+      head = id === r['at' + end] && (gap.startsWith('start') || (head && gap === 'part'))
+    }
     return path.reverse()
   }
   function paused(S, t) {
@@ -309,9 +362,11 @@
     return out
   }
   function brief(S, F, today, me) {
-    const { after } = waits(S), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || t.f.owner === me)
+    const { after, gaps } = waits(S), cal = S.once('calendar', () => calendar(S)), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || t.f.owner === me)
     const heads = new Set(T.map((t) => t.f.parent))
-    const ready = (t) => (st(t) === 'todo' || st(t) === 'doing') && after.get(t.id).every((i) => st(S.get(i)) === 'done') && !heads.has(t.id)
+    // whether a link lets it start today; one counted from a start needs that start to have happened
+    const clear = (t, d, g) => { const s = st(S.get(d)); return g ? opens(cal, F.get(d), g, t.f.days === 0 && !t.f.lead ? 0 : 1) <= today && (!gapOf(g)[0] || s === 'doing' || s === 'done') : s === 'done' }
+    const ready = (t) => (st(t) === 'todo' || st(t) === 'doing') && !heads.has(t.id) && after.get(t.id).every((d) => (gaps.has(t.id) ? gaps.get(t.id).get(d) : ['']).every((g) => clear(t, d, g)))
     const f = (t) => F.get(t.id), key = (t) => [f(t).late ? 0 : 1, t.f.prio === 'high' ? 0 : 1, f(t).f - 2 * down.get(t.id), t.pos]
     const by = (k) => (a, b) => { const x = k(a), y = k(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0 }
     const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || f(t).late || st(t) === 'doing')), waiting = mine.filter((t) => st(t) === 'waiting')
@@ -407,7 +462,11 @@
         if (v === '' || v === undefined || (Array.isArray(v) && !v.length)) v = null
         const ty = FIELDS[k][n]
         if (v !== null && ty === 'id') v = at(v).id
-        if (v !== null && ty === 'ids') v = [...new Set(v.map((x) => at(x).id))]
+        if (v !== null && ty === 'ids') { // "id" or "id +2d"; the list says all of it, so a link without a gap has none
+          const xs = v.map((x) => { const m = S.has(x) || own(alias, x) ? null : /^(\S+)\s+(.+)$/.exec(x); return m ? [at(m[1]).id, gapRead(m[2], calendar(S).week)] : [at(x).id, ''] })
+          v = [...new Set(xs.map((x) => x[0]))]
+          for (const [d, g] of xs) f['gap:' + d] = g || f['gap:' + d] || null
+        }
         if (v !== null && !clean(k, n, v)) throw new Stop('"' + n + '" can\'t be ' + JSON.stringify(v))
         f[n] = v
       }
@@ -472,6 +531,7 @@
     for (const [id, fs] of touched) {
       const x = S.get(id), b = before.get(id), f = {}
       if (!x) continue
+      if (b && own(fs, 'after')) for (const n of [...gapsIn(b.f), ...gapsIn(x.f)]) fs[n] = null // gaps go and come back with their links
       if (!b) { if (!x.f.deleted) f.deleted = true } else
         for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
       if (Object.keys(f).length) made.push({ t, w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
@@ -479,7 +539,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

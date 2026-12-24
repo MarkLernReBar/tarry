@@ -17,7 +17,7 @@ HEADS = {  # header, folded -> what it means here
     "status": "status,state,progress,estado,statut", "percent": "% complete,percent complete,%", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,actual finish",
     "days": "days,duration,effort,estimate,estimated days,size,duration (days)", "lead": "calendar days,lead time", "hours": "estimated time,estimated hours,time estimate,hours", "ms": "time estimated", "seconds": "original estimate", "notes": "notes,description,text,details,long text,card description,task content,beschreibung,descripcion,descricao",
     "project": "projects,project,project name,board,board name,plan name", "parent": "parent task,parent,parent item,parent name,parent id,parent key,parent issue",
-    "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance",
+    "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "gaps": "blocked by with gaps", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance",
     "skip": "created at,last modified,subitems,creation log,last updated,url,followers,card url,short url,created,updated,last viewed,votes,watchers,watchers id,project type,project key,project lead,project lead id,project description,project url,assignee id,reporter id,creator,creator id,work ratio,"
             "forecast start,forecast finish,created by,created date,completed by,is recurring,late,task link,date created,date created text,date updated,date updated text,date closed text,date done text,subtask ids,time estimated text,time spent text,rolled up time,rolled up time text,parent summary",
 }
@@ -125,6 +125,24 @@ def amount(s, unit="d"):
     if bits[0][1]:
         return None, sum(float(n) * {"h": 1 / 24, "d": 1, "w": 7}.get(u[0], 0) for n, _, u in bits)
     return sum(float(n) * UNIT["o" if u.startswith("mo") else u[0]] for n, _, u in bits), None
+
+
+def link_gap(kind, s, size):
+    """(gap as Tarry stores it, what was lost in words or None) from the "+2 days" of "3FS+2 days", as Project and Smartsheet write it. e is time by the calendar: "+3 edays", "+e3d". A share, "+50%", is of the size of the one before."""
+    head = "start" if kind == "SS" else ""
+    m = re.match(r"^([+-]) ?(e?)(\d.*)$", (s or "").strip().lower())
+    n = amount(re.sub(r"^([\d.]+ ?)", r"\1e", m[3]) if m[2] else m[3]) if m else None
+    if not s:
+        return head, None
+    share = re.match(r"^[+-] ?(\d+(?:\.\d+)?) ?%$", s.strip())
+    if share and amount(size):
+        n = [v and v * float(share[1]) / 100 for v in amount(size)]
+        m = [None, s.strip()[0]]
+    x, by = (None, "") if n is None else (n[0], "d") if n[0] is not None else (n[1], "c")
+    if x is None or x > 999 or not x and re.search("[1-9]", s):
+        return head, "the gap of %s isn't one I can read, so it isn't kept" % s.strip()
+    d = int(-(-x // 1)) if m[1] == "+" else int(x // 1)  # whole days, and never sooner than they said
+    return head + ("%s%d%s" % (m[1], d, by) if d else ""), None if d == x and not share else "the gap of %s is counted in whole days, as %s%d" % (s.strip(), m[1], d) + (", and won't follow when the size changes" if share else "")
 
 
 def whole(x):
@@ -419,31 +437,37 @@ def run(m, P, a):
             for j in range(len(parts), i, -1):
                 hit = look(",".join(parts[i:j]).strip(), near)
                 if hit:
-                    out.append(hit)
+                    out.append((hit, ""))
                     i = j
                     break
             else:
-                x = re.match(r"^(\d+)(FS|SS|FF|SF)?\s*([+-].*)?$", parts[i].strip(), re.I)  # Project and Smartsheet: 3, 3FS+2 days, 3SS
+                x = re.match(r"^(\d+)\s*(FS|SS|FF|SF)?\s*([+-].*)?$", parts[i].strip(), re.I)  # Project and Smartsheet: 3, 3FS+2 days, 3SS
                 hit = x and (keys.get(x[1]) or lines.get(x[1]))
-                if hit and (x[2] or "FS").upper() == "FS":
-                    out.append(hit)
-                    if x[3]:
-                        odd_links.append("'%s' waits for '%s' with a gap of %s; the gap isn't kept" % (near["title"], hit["title"], x[3]))
+                if hit and (x[2] or "FS").upper() in ("FS", "SS"):
+                    g, lost = link_gap((x[2] or "").upper(), x[3], hit.get("days"))
+                    out.append((hit, g))
+                    if lost:
+                        odd_links.append("'%s' waits for '%s': %s" % (near["title"], hit["title"], lost))
                 elif hit:
-                    odd_links.append("'%s' is linked to '%s' by its %s; Tarry only knows 'starts when the other is finished', so that link is left out" % (near["title"], hit["title"], {"SS": "start", "FF": "finish", "SF": "start and finish"}[x[2].upper()]))
+                    odd_links.append("'%s' has to finish when '%s' %s (%s); Tarry can only say when a task may start, so that link is left out" % (near["title"], hit["title"], "finishes" if x[2].upper() == "FF" else "starts", parts[i].strip()))
                 elif parts[i].strip():
                     bad.append("'%s' waits for '%s', which isn't in the file" % (near["title"], parts[i].strip()))
                 i += 1
         return out
     projects, made, needs = {m.fold(m.label(p)): p["id"] for p in m.live(P.S, "project")}, [], {}
     for r in rows:
-        for x in links(r["after"], r) if r.get("after") else []:
-            needs.setdefault(r["_id"], []).append(x["_id"])
-        for x in links(r["blocks"], r) if r.get("blocks") else []:
-            needs.setdefault(x["_id"], []).append(r["_id"])
+        for x, g in links(r["after"], r) if r.get("after") else []:
+            needs.setdefault(r["_id"], {})[x["_id"]] = g
+        for x, g in links(r["blocks"], r) if r.get("blocks") else []:
+            needs.setdefault(x["_id"], {}).setdefault(r["_id"], g)
         for k in r.get("_needs") or ():
             if str(k) in keys:
-                needs.setdefault(r["_id"], []).append(keys[str(k)]["_id"])
+                needs.setdefault(r["_id"], {}).setdefault(keys[str(k)]["_id"], "")
+        for s in str(r.get("gaps") or "").split("; "):  # our own export: "Plaster +2 calendar days"
+            m_ = m.GAP_SAID.match(s)
+            x = look(m_["name"], r) if m_ else None
+            if x and x["_id"] in needs.get(r["_id"], {}):
+                needs[r["_id"]][x["_id"]] = m.gap_stored(m_["head"], m_["sign"], int(m_["n"] or 0), "calendar" in (m_["cal"] or ""))
     for r in rows:
         b = board(r)
         if m.fold(b) not in projects:
@@ -521,7 +545,8 @@ def run(m, P, a):
         if up and up["_id"] != r["_id"]:
             f["parent"] = up["_id"]
         if needs.get(r["_id"]):
-            f["after"] = [x for x in dict.fromkeys(needs[r["_id"]]) if x != r["_id"]]
+            f["after"] = [x for x in needs[r["_id"]] if x != r["_id"]]
+            f.update({"gap:" + x: needs[r["_id"]][x] for x in f["after"] if needs[r["_id"]][x]})
         if r.get("project") and "," in str(r["project"]) and str(r["project"]).strip() != b:
             f["x:Projects"] = str(r["project"])[:300]
         f.update({k: str(v)[:5000] for k, v in r.items() if k.startswith("x:") and v})
