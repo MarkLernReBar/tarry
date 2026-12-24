@@ -21,6 +21,7 @@ const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
   await check('a date typed on the keyboard is saved when it is whole, and an old one survives being typed over', async () => {
     const p = await open(fake(seed)); await sheet(p, 'Build')
     await field(p, 'Promised').focus(); await p.keyboard.type('02152027', { delay: 20 }); await p.keyboard.press('Enter'); await nap(p)
+    assert.match(await p.textContent('#out'), /Build, promised Mon Feb 15.*Site lands/); await p.keyboard.press('Enter'); await nap(p) // it breaks the promise on the project, so it waits for Save
     assert.equal((await get(p, 'Build')).due, '2027-02-15')
     await p.keyboard.press('Escape'); await sheet(p, 'Go live')
     await field(p, 'Promised').focus(); await p.keyboard.type('02', { delay: 20 }); await nap(p)

@@ -12,17 +12,17 @@ In most project tools a due date is something a person types and then forgets to
 >
 > "Write Friday's update for the client."
 
-![Dragging one task: the project lands four days after its promise, and the three tasks it moves are named](docs/timeline.png)
+![One task dragged later: the project would land seven days after its promise, the four tasks that move are named, and nothing is saved until you say so](docs/timeline.png)
 
 ## What it does
 
 - **Tells you what a delay costs, when it happens.** Every change says which tasks move, where the project lands now and how much room is left.
 - **Knows why.** Ask why a date is what it is and get the exact chain behind it. Everything else can slip.
-- **What-ifs.** Try a change, see the damage, save nothing.
+- **What-ifs.** Try a change, see the damage, save nothing. On the page, a bar you drag shows where everything after it would land. A small change is saved when you let go, with Undo. One that breaks a promise or moves three other tasks waits for Save or Put it back.
 - **Sees too much work coming, and finds a way out.** Days of work against days there, per person, per week, with time off and holidays counted. Ask and it says what to do first and what to start later so that every promise holds, or that it can't be done and which breaks cost least.
 - **Counts other people's time properly.** A printer's three weeks pass whether or not your team is in. Someone leaving shows up as the work that has nobody.
 - **Writes the status report from the record.** Where the forecast stood last week, where it is now, what got done, which promise was quietly moved. Nobody fills anything in. A page for the client leaves out your people, notes and sizes.
-- **One live page for the team.** Today's list, a timeline you drag, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
+- **One live page for the team.** Today's list, a timeline you drag, by mouse, finger or keys, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
 - **Moves in.** Asana, monday.com, Trello, Jira, ClickUp, Notion, Smartsheet, Microsoft Planner and Project, or any spreadsheet. And out again, as an Excel file, CSV or plain text.
 
 ## Install

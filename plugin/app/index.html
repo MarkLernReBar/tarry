@@ -60,15 +60,18 @@
       .tools button { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
       .key { display: inline-flex; align-items: center; gap: 7px; }
       .ring { display: inline-block; width: 20px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink); }
+      .ring.ink { background: var(--ink); transform: scale(0.7); margin-inline: -2px; }
       .ring.lit { background: var(--ember); border-color: var(--ember); }
-      .tl { overflow: auto; max-height: calc(100vh - 190px); min-height: 260px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); position: relative; overscroll-behavior-x: contain; user-select: none; -webkit-user-select: none; }
+      .tl { overflow: auto; -webkit-touch-callout: none; max-height: calc(100vh - 190px); min-height: 260px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); position: relative; overscroll-behavior-x: contain; user-select: none; -webkit-user-select: none; }
       .tlin { position: relative; min-width: 100%; }
       .days { position: sticky; top: 0; z-index: 4; height: 44px; background: var(--raise); border-bottom: 1px solid var(--line); }
       .days span { position: absolute; top: 13px; font-size: 13px; color: var(--dim); white-space: nowrap; padding-left: 6px; }
       .days i { position: absolute; left: 0; width: var(--lab); height: 43px; background: var(--raise); position: sticky; display: block; border-right: 1px solid var(--line); z-index: 1; }
       .shade { position: absolute; top: 44px; bottom: 0; background: var(--sunk); opacity: 0.65; }
-      .now { position: absolute; top: 44px; bottom: 0; width: 0; border-left: 1.5px solid var(--ink); z-index: 1; opacity: 0.6; }
+      .now { position: absolute; top: 44px; bottom: 0; width: 0; border-left: 1.5px solid var(--ink); opacity: 0.6; }
       .lane { position: relative; height: var(--h); }
+      .rows { position: relative; z-index: 1; content-visibility: auto; } /* forty rows at a time: those out of sight cost nothing */
+      .lab:focus-visible { outline-offset: -3px; }
       .lane.head { height: 50px; }
       .lane .lab { position: sticky; left: 0; z-index: 3; width: var(--lab); height: 100%; display: flex; align-items: center; padding: 0 10px 0 14px; background: var(--raise); border-right: 1px solid var(--line); font-size: 15px; }
       .lane .lab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -87,20 +90,46 @@
       .bar.group { height: 7px; top: calc(var(--h) / 2 - 3px); background: var(--ink); cursor: pointer; }
       .bar.group.over { background: var(--ember); }
       .bar.held { cursor: grabbing; transition: none; box-shadow: 0 0 0 2px var(--ink); }
+      @media (pointer: coarse) { .bar::after { content: ''; position: absolute; inset: -12px 0; } } /* as high as its row, for a finger */
       .bar u { position: absolute; right: -6px; top: -6px; bottom: -6px; width: 16px; cursor: ew-resize; }
       .bar s { position: absolute; left: 100%; top: 0; margin-left: 9px; padding: 0 4px; background: var(--raise); text-decoration: none; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--dim); pointer-events: none; }
       .bar.done s { display: none; }
       .ghost { border: 1.5px dashed var(--edge); opacity: 0.7; }
       .due { position: absolute; top: calc(var(--h) / 2 - 5px); width: 22px; height: 10px; margin-left: -11px; border-radius: 50%; border: 1.5px solid var(--ink); z-index: 2; pointer-events: none; }
       .due.pass { border-color: var(--hot); }
-      .tl svg { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1; overflow: visible; }
+      /* a project's own line: the promise is the open ring, the landing the filled one */
+      .head .due, .land, .gap { top: 28px; }
+      .land { position: absolute; width: 22px; height: 10px; margin-left: -11px; border-radius: 50%; background: var(--ink); transform: scale(0.62); z-index: 2; pointer-events: none; transition: left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.22s, background-color 0.2s; }
+      .land.over { background: var(--ember); transform: none; }
+      .land s { position: absolute; left: 100%; top: -5px; margin-left: 8px; padding: 0 4px; background: var(--raise); text-decoration: none; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--hot); font-weight: 550; }
+      .land s:empty { display: none; }
+      .gap { position: absolute; margin-top: 4px; height: 2px; background: repeating-linear-gradient(90deg, var(--ember) 0 2px, transparent 2px 7px); z-index: 1; pointer-events: none; transition: width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+      .due.was { border-style: dashed; border-color: var(--edge); }
+      .tl svg { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
       .tl path { fill: none; stroke: var(--edge); stroke-width: 1.2; opacity: 0.55; }
       .tl text { font-size: 13px; fill: var(--dim); text-anchor: end; stroke: var(--raise); stroke-width: 3; paint-order: stroke; }
       .tl path.hot { stroke: var(--ember); opacity: 1; stroke-width: 1.8; }
       .drag #ask { visibility: hidden; }
-      #read { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 9; padding: 14px 18px; border-radius: 10px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
+      #read { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9; padding: 14px 18px; border-radius: 10px; width: max-content; max-width: min(700px, calc(100vw - 24px)); }
+      #read.up { bottom: auto; top: 16px; } /* out of the way of the bar in the hand */
       #read p { margin: 0; }
       #read p + p { color: var(--mist); font-size: 15px; margin-top: 4px; }
+      #read .big, #out .big { font: 500 24px/1.15 var(--display); }
+      #read .mv, #out .mv { color: #ffb48f; }
+      .whatif .tl { border: 1.5px dashed var(--edge); }
+      .whatif main { padding-bottom: 260px; }
+      .whatif:not(.told) #ask form { display: none; }
+      .whatif #out { border-bottom: 0; padding-bottom: 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: end; }
+      .whatif.told #out { border-bottom: 1px solid var(--seam); }
+      .whatif #out > :not(.do) { grid-column: 1; }
+      .whatif #toast { bottom: auto; top: 16px; }
+      #out .st { margin-bottom: 5px; font-size: 14px; font-weight: 600; }
+      #out .st span { font-weight: 400; color: var(--mist); margin-left: 10px; }
+      #out #effect p { margin-bottom: 4px; }
+      #out #effect p:not(.big, .mv) { color: var(--mist); font-size: 15px; }
+      #out .note { border-left: 2px solid var(--mist); padding-left: 10px; margin-top: 10px; font-size: 15px; }
+      #out .do { grid-column: 2; grid-row: 1 / span 9; white-space: nowrap; }
+      #out .do .btn { margin: 0 0 0 8px; }
 
       /* board */
       .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -157,10 +186,15 @@
       #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 13; border-radius: 9px; padding: 3px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
       #toast span { padding: 9px 0; overflow-wrap: anywhere; }
       #toast button { flex: none; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+      @media (min-width: 1001px) { .whatif #sheet:not([hidden]) ~ #ask { left: calc((100vw - 470px) / 2); max-width: calc(100vw - 494px); } }
+      @media (max-width: 1000px) { .whatif #sheet:not([hidden]) ~ #ask { z-index: 14; } .whatif #sheet { padding-bottom: 60vh; } }
       .empty { padding-block: 40px; max-width: 60ch; }
       .static #ask, .static .edit, .static #who { display: none; }
       @media (max-width: 1000px) { .band { background-size: 210px auto; } .band h1 { padding-right: 230px; } }
       @media (max-width: 760px) {
+        .whatif #out { display: block; }
+        #out .do { display: flex; gap: 8px; margin-top: 14px; }
+        #out .do .btn { flex: 1; margin: 0; text-align: center; }
         .top, .band, main > * { padding-inline: 16px; }
         nav { padding-inline: 6px; }
         .band { padding-block: 24px 28px; background-size: 104px auto; background-position: right 12px top 10px; }
@@ -195,8 +229,10 @@
         const H = window.Tarry, $ = (i) => document.getElementById(i), V = window.TARRY_VIEW, sent = !!(V && V.F) // sent: a page for someone outside, with the dates already worked out
         const VIEWS = sent ? { timeline: 'Timeline' } : { today: 'Today', timeline: 'Timeline', board: 'Board', people: 'People' }
         const events = []
-        let pending = [], S = H.replay([]), F = new Map(), today = 0, db = null, sample = null, ready = false
-        let view = sent ? 'timeline' : 'today', only = null, open = null, showDone = false, dragging = false, stale = false, talk = null, held = false, late = false, back = null, asking = 0
+        let pending = [], S = H.replay([]), F = new Map(), S0 = S, F0 = F, trial = null, today = 0, // S0, F0: what is saved. S, F: what the page shows, with the change that waits for an answer
+          db = null, sample = null, ready = false
+        let view = sent ? 'timeline' : 'today', only = null, open = null, showDone = false, dragging = false, stale = false, talk = null, held = false, late = false, back = null, asking = 0,
+          busy = false, redo = null, chart = null, drawn = null, landed = new Map(), toSave = false // held: a finger or button is down. asking: which question to Claude is the last. busy: its answer isn't here yet. redo: works a bar in the hand out again
         const whole = new Set() // lists somebody has asked to see all of
         const keep = { get: (k) => { try { return localStorage.getItem('tarry-' + k) } catch { return null } }, set: (k, v) => { try { v ? localStorage.setItem('tarry-' + k, v) : localStorage.removeItem('tarry-' + k) } catch {} } }
         let me = keep.get('me') || ''
@@ -237,10 +273,12 @@
           try { d = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: tz || undefined }).format(new Date()) } catch { d = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) }
           return H.num(d)
         }
+        const saved = () => [...events, ...pending.flat()], all = () => (trial ? [...saved(), ...trial.es] : saved())
         function rebuild() {
-          S = H.replay([...events, ...pending.flat()])
+          S = S0 = H.replay(saved())
           today = localDay()
-          F = sent ? new Map(V.F) : H.forecast(S, today)
+          F = F0 = sent ? new Map(V.F) : H.forecast(S, today)
+          if (trial) refit()
           if (only && (!S.get(only) || S.get(only).f.deleted)) only = null
         }
         function toast(text, act, fn, stay) {
@@ -250,13 +288,13 @@
             unsaved()
           }
           t.hidden = false // first, or a screen reader doesn't hear what is put in it
-          fill(t, el('span', {}, text), act ? el('button', { onclick: () => { t.hidden = true; fn() } }, act) : '')
+          fill(t, el('span', {}, text), act ? el('button', { onclick: () => { t.hidden = true; fn(); if (t.hidden) unsaved() } }, act) : '')
           clearTimeout(toast.t)
-          if (stay) t.firstChild.after(el('button', { onclick: () => { t.hidden = true; if (stay !== true) stay() } }, stay === true ? 'Dismiss' : 'Discard'))
+          if (stay) t.firstChild.after(el('button', { onclick: () => { t.hidden = true; if (stay !== true) stay(); unsaved() } }, stay === true ? 'Dismiss' : 'Discard'))
           else toast.t = setTimeout(away, 8000)
         }
         /* Drawing again replaces everything. This remembers what the keyboard was on, and goes back to it or to what took its place. */
-        const sig = (e) => { const l = e.closest('label'); return e.tagName + ' ' + (e.getAttribute('aria-label') || (l ? l.firstChild : e).textContent) }
+        const sig = (e) => { const l = e.closest('label'); return e.tagName + ' ' + (e.dataset.i || e.getAttribute('aria-label') || (l ? l.firstChild : e).textContent) }
         function spot(root) {
           const a = document.activeElement, all = (e) => [...root.querySelectorAll(e)]
           if (!root.contains(a) || a === root || a === document.body) return () => {}
@@ -285,6 +323,7 @@
         async function store(c, said) {
           pending.push(c.events)
           rebuild()
+          own(c.events)
           draw()
           const turn = line, slow = setTimeout(() => toast('Still saving. Keep this page open.', null, null, true), 6000)
           let next
@@ -303,6 +342,7 @@
           } catch (e) {
             pending = pending.filter((p) => p !== c.events)
             rebuild()
+            own(c.events)
             draw()
             clearTimeout(slow)
             if (/permission|denied|forbidden|invalid_argument/i.test(why(e))) toast('Not saved: you can look at this plan but not change it. Its owner can make you a Contributor.', null, null, true)
@@ -357,23 +397,32 @@
             for (const [i] of old) { await send(() => db.doc('log/' + i).delete()); loose.delete(i) }
           } catch {} finally { tidying = false } // left half done, nothing is lost and the next save tries again
         }
-        function moves(S1, F1) {
-          const r = H.ripple(S, F, S1, F1), out = []
+        /* What a change would do, next to what is saved. Big: it breaks a promise that held, or moves three other tasks or more. */
+        function tell(S1, F1, own = []) {
+          const r = H.ripple(S0, F0, S1, F1), late = [], lines = []
           for (const p of r.ends) {
-            const n = short(S1.get(p.id))
-            if (p.due !== null && p.to > p.due) out.push(n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise')
-            else if (p.due !== null) out.push(n + ' still makes ' + nice(p.due) + ', ' + (p.spare > 0 ? 'with ' + many(p.spare, 'working day') + ' to spare' : 'with nothing to spare'))
-            else out.push(n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from))
+            const n = short(S1.get(p.id)), was = S0.get(p.id), held = H.num(was.f.due), broke = p.due !== null && p.to > p.due && held !== null && p.from <= held
+            if (broke) late.push(H.projectEnd(S1, F1, p.id)[1])
+            const text = p.due === null ? n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from) : p.to > p.due ? n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise'
+              : n + ' still makes ' + nice(p.due) + ', ' + (p.spare > 0 ? 'with ' + many(p.spare, 'working day') + ' to spare' : 'with nothing to spare')
+            broke ? lines.unshift(text) : lines.push(text)
           }
-          return { lines: out, moved: r.moved }
+          const broken = H.live(S1, 'task').filter((t) => F1.get(t.id).late && F0.has(t.id) && S0.get(t.id).f.due && !F0.get(t.id).late && st(t) !== 'done'), others = r.moved.filter((q) => !own.includes(q.id))
+          return { lines, others, bad: late.length > 0, broken: broken.filter((t) => !late.includes(t.id)), big: late.length + broken.length > 0 || others.length > 2 }
         }
-        function act(steps, said, src) {
+        const names = (xs, n) => xs.slice(0, n).map((x) => short(S.get(x.id) || S0.get(x.id))).join(', ') + (xs.length > n ? ' and ' + (xs.length - n) + ' more' : '')
+        const told = (m, or) => [el('p', { class: 'big' + (m.bad || (!m.lines.length && m.broken.length) ? ' mv' : '') }, m.lines[0] || (m.broken.length ? names(m.broken, 3) + (m.broken.length > 1 ? ' miss their promises' : ' misses its promise') : or)), m.lines.slice(1, 4).map((l) => el('p', {}, l)),
+          m.lines.length && m.broken.length ? el('p', { class: 'mv' }, 'Also breaks the promise on ' + names(m.broken, 3)) : '', m.others.length ? el('p', {}, 'Moves ' + many(m.others.length, 'other task') + ': ' + names(m.others, 4)) : '']
+        /* Saves a small change at once. A big one waits for an answer, and so does anything done while one is waiting. What has already happened, such as a task being finished, is never asked about. */
+        function act(steps, said, src, wait) {
           if (!canEdit()) return false
           try {
-            const c = H.change([...events, ...pending.flat()], steps, writer(), today, src)
+            const note = steps.every((x) => x.do === 'note' && S0.has(x.on)), fact = steps.every((x) => x.do === 'done' || x.do === 'note' || (x.do === 'set' && Object.keys(x.set).join() === 'status'))
+            const c = H.change(all(), steps, writer(), today, src)
             if (!c.events.length) return true
-            const m = moves(c.S, H.forecast(c.S, today))
-            store(c, m.lines[0] || said || 'Saved')
+            const m = tell(c.S, H.forecast(c.S, today), c.events.map((e) => e.id))
+            if (!note && (trial || wait || (m.big && !fact))) ask(c, said)
+            else store(c, (!note && m.lines[0]) || said || 'Saved')
             return true
           } catch (e) {
             if (!(e instanceof H.Stop)) throw e
@@ -383,12 +432,101 @@
           }
         }
 
+        /* ---- a change that waits: shown everywhere, written nowhere ---- */
+        function ask(c, said, more) {
+          const old = trial, tx = old ? old.tx : c.tx, was = new Map(old ? old.was : []), es = c.events.map((e) => ({ ...e, f: { ...e.f } }))
+          for (const e of es) for (const d of e.f.after || []) if (!('gap:' + d in e.f)) e.f['gap:' + d] = c.S.get(e.id).f['gap:' + d] || null // a link says its gap, so that one taken off and put back in the same change comes back without
+          for (const e of es) for (const f of Object.keys(e.f)) if (!was.has(e.id + ' ' + f)) was.set(e.id + ' ' + f, stands(e.id, f))
+          trial = { tx, was, said, es: [...(old ? old.es : []), ...es], ...more }
+          if (!more) talk = null // Claude is told about it afresh
+          if (/Show it again$/.test($('toast').textContent)) { $('toast').hidden = true; unsaved() }
+          const at = document.activeElement
+          toSave = keys && !tabbed && (!more || at === document.body || ($('ask').contains(at) && !$('say').value)) // by mouse or finger, Enter saves nothing; and nobody is pulled away from what they went on to
+          rebuild()
+          draw()
+        }
+        const stands = (i, f) => JSON.stringify(S0.has(i) && f in S0.get(i).f ? S0.get(i).f[f] : null)
+        /* What this page itself saved, or failed to, while a change waits isn't somebody else's. */
+        function own(es) {
+          if (trial) for (const e of es) for (const f of Object.keys(e.f)) if (trial.was.has(e.id + ' ' + f)) trial.was.set(e.id + ' ' + f, stands(e.id, f))
+        }
+        /* Lays the waiting change over the plan as it is now: one entry for each thing, only what differs, and nothing for what somebody has deleted. */
+        function refit() {
+          const by = new Map(), t = H.stamp(saved()), gone = [], cut = []
+          for (const e of trial.es) by.has(e.id) ? Object.assign(by.get(e.id).f, e.f) : by.set(e.id, { ...e, f: { ...e.f } })
+          for (const [i, e] of by) {
+            const x = S0.get(i)
+            if (x && x.f.deleted && !('deleted' in e.f)) { gone.push(label(x)); by.delete(i); continue }
+            const links = e.f.after === undefined ? (x && x.f.after) || [] : e.f.after || [], same = (f) => (x ? JSON.stringify(e.f[f]) === stands(i, f) : e.f[f] === null)
+            for (const f of Object.keys(e.f)) if (f.startsWith('gap:') && !links.includes(f.slice(4))) { if (e.f[f] && e.f.after === undefined) cut.push(label(x)); delete e.f[f] } // a gap goes with its link
+            const both = 'word' in e.f && 'status' in e.f && !(same('word') && same('status')) // written together, always
+            for (const f of Object.keys(e.f)) if (same(f) && !(both && (f === 'word' || f === 'status'))) delete e.f[f]
+            if (x ? !Object.keys(e.f).length : e.f.deleted) by.delete(i)
+          }
+          trial.es = [...by.values()].map((e, n) => ({ ...e, t, n, tx: trial.tx }))
+          const S1 = trial.es.length ? H.replay(all()) : S0, stuck = trial.es.some((e) => e.k === 'task' && H.loop(S1, e.id) && !H.loop(S0, e.id))
+          if (gone.length || stuck) toast(gone.length ? 'Somebody just deleted ' + gone.join(', ') + ', so that part of your change is gone.' : 'Somebody just linked those tasks the other way round, so your change can\'t be made. Nothing was saved.', null, null, true)
+          else if (cut.length) toast('Somebody just took off a link of ' + cut.join(', ') + ', so the gap you gave it is gone too.', null, null, true)
+          if (stuck || !trial.es.length) { trial = null; talk = null; return }
+          S = S1
+          F = H.forecast(S, today)
+        }
+        /* Somebody else's change came in while this one waits. */
+        function news(m) {
+          const both = trial.es.filter((e) => S0.has(e.id) && Object.keys(e.f).some((f) => trial.was.get(e.id + ' ' + f) !== stands(e.id, f)))
+          if (both.length) trial.note = 'Somebody else just changed ' + names(both, 2) + ' too. Save puts yours in its place.'
+          else if (m !== JSON.stringify(effect().lines)) trial.note = 'Somebody else just changed the plan, so these dates are new.'
+        }
+        /* Scrolls to the row in question if the card covers it, or it went off the side of a phone. */
+        function clear(i) {
+          const row = i && rowOf(i), tl = document.querySelector('.tl'), behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+          if (!row) return
+          const x = parseFloat(row.nextSibling.style.left), lab = row.offsetWidth
+          if (row.getBoundingClientRect().bottom > $('ask').getBoundingClientRect().top - 20) scrollBy({ top: tl.getBoundingClientRect().top - 10, behavior })
+          if (x < tl.scrollLeft + lab || x > tl.scrollLeft + tl.clientWidth - 40) tl.scrollTo({ left: x - lab - 60, behavior })
+        }
+        const effect = () => tell(S, F, trial.es.map((e) => e.id))
+        function keepIt() {
+          if (!trial) return
+          const c = { tx: trial.tx, events: trial.es }, said = effect().lines[0] || trial.said || 'Saved', old = trial
+          trial = talk = null
+          store(c, said)
+          home(old)
+        }
+        function putBack() {
+          const old = trial
+          if (!old) return
+          trial = talk = null
+          rebuild()
+          draw()
+          home(old)
+          clear(old.from)
+          toast('Put back. Nothing was saved.', 'Show it again', () => { if (trial) return; trial = old; rebuild(); draw() })
+        }
+        const rowOf = (i) => document.querySelector('.lab[data-i="' + CSS.escape(i) + '"]'), focusRow = (i) => { const e = rowOf(i); if (e) e.focus({ preventScroll: true }) }
+        function home(old) { if (open) $('sheet').querySelector('.x').focus({ preventScroll: true }); else if (old.from) focusRow(old.from); else if (old.before !== undefined) $('say').focus({ preventScroll: true }) }
+        function card() {
+          const m = effect(), es = trial.es
+          return [trial.aside ? el('p', {}, trial.aside) : '', el('p', { class: 'st' }, 'Not saved yet', es.length === 1 && !trial.say ? el('span', {}, describe(es[0], S)) : ''), trial.say ? el('p', {}, trial.say) : '', es.length === 1 && !trial.say ? '' : el('ul', {}, es.slice(0, 30).map((e) => el('li', {}, describe(e, S))), es.length > 30 ? el('li', {}, 'and ' + (es.length - 30) + ' more') : ''),
+            el('div', { id: 'effect' }, told(m, 'No other dates move')), trial.note ? el('p', { class: 'note' }, trial.note) : '', el('div', { class: 'do' }, el('button', { class: 'btn go', 'aria-describedby': 'effect', onclick: keepIt }, 'Save'), el('button', { class: 'btn', onclick: putBack }, 'Put it back'))]
+        }
+        function showCard() {
+          const out = $('out'), had = out.contains(document.activeElement) && document.activeElement.className, y = out.scrollTop
+          document.body.classList.toggle('whatif', !!trial)
+          document.body.classList.toggle('told', !!trial && trial.before !== undefined)
+          cover()
+          if (busy) return
+          if (trial) { fill(out, card()); out.hidden = false; out.scrollTop = y; if (had) [...out.querySelectorAll('.btn')].find((x) => x.className === had).focus({ preventScroll: true }) } else if (out.querySelector('.st')) out.hidden = true
+          if (trial && toSave) out.querySelector('.go').focus({ preventScroll: true })
+          toSave = false
+        }
+
         /* ---- drawing ---- */
         function draw() {
+          if (dragging) { stale = true; if (redo) redo(); return }
           if (held) { late = true; return } // under a finger or a mouse button, what is pressed has to stay
           late = false
-          stale = dragging || inUse(document.activeElement)
-          if (dragging) return
+          stale = inUse(document.activeElement)
           document.body.classList.toggle('static', !canEdit())
           document.body.classList.toggle('slim', view !== 'today')
           const plan = S.get('plan')
@@ -406,10 +544,11 @@
           const m = $('main'), tl = m.querySelector('.tl, .board'), at = tl ? [tl.className, tl.scrollLeft, tl.scrollTop] : null, y = scrollY
           m.replaceChildren(...(H.live(S, 'task').length ? [...(sent ? [] : [projects()]), ...{ today: todayView, timeline, board, people }[view]()] : [empty()]))
           const t2 = m.querySelector('.tl, .board')
-          if (t2) { const same = at && at[0] === t2.className; t2.scrollLeft = same ? at[1] : t2.dataset.at || 0; t2.scrollTop = same ? at[2] : 0 }
+          if (t2) { const same = at && at[0] === t2.className; t2.scrollLeft = same ? at[1] : t2.dataset.at || 0; t2.scrollTop = same ? at[2] : 0; if (t2.className === 'tl') { if (same) t2.offsetWidth; chart(F, !!trial) } }
           scrollTo(0, y)
           if (!$('sheet').contains(document.activeElement)) here()
           if (open && !stale) sheet(open)
+          showCard()
         }
         /* A field somebody is typing in, or has open, is left alone. */
         const inUse = (a) => !!a && $('sheet').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && (a.value !== a.was || a.tagName === 'SELECT' || a.type === 'date' || a.validity.badInput)
@@ -439,7 +578,7 @@
           const ring = H.circle(S)
           if (ring.length) s = ring.slice(0, 3).map((i) => short(S.get(i))).join(' and ') + ' wait for each other, so the dates can\'t be trusted. Open one and remove what it waits for.'
           $('head').textContent = h
-          $('sub').textContent = s.replace(/\u2026\.$/, '\u2026')
+          $('sub').textContent = (trial ? 'Not saved yet. ' : '') + s.replace(/\u2026\.$/, '\u2026')
         }
         function projects() {
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') !== 'done')
@@ -492,132 +631,238 @@
 
         /* ---- timeline ---- */
         function timeline() {
-          const wide = innerWidth > 760, LAB = wide ? 236 : 132, touch = matchMedia('(pointer: coarse)').matches, LH = touch || !wide ? 44 : 38, shownT = H.live(S, 'task').filter((t) => shown(t) && F.get(t.id).dated && (showDone || st(t) !== 'done'))
+          const wide = innerWidth > 760, LAB = wide ? 236 : 132, touch = matchMedia('(pointer: coarse)').matches, LH = touch || !wide ? 44 : 38, shownT = H.live(S, 'task').filter((t) => shown(t) && (F.get(t.id).dated || (F0.has(t.id) && F0.get(t.id).dated)) && (showDone || st(t) !== 'done'))
           const undated = H.live(S, 'task').filter((t) => shown(t) && !F.get(t.id).dated).length
-          const tools = el('div', { class: 'tools' }, el('span', { class: 'key' }, el('i', { class: 'ring' }), 'promised'), el('span', { class: 'key' }, el('i', { class: 'ring lit' }), 'late'), el('button', { onclick: () => { showDone = !showDone; draw() } }, showDone ? 'Hide finished' : 'Show finished'),
-            undated ? el('span', {}, many(undated, 'task has', 'tasks have') + ' no date or size, so not shown') : '', wide && !sent ? el('span', {}, touch ? 'Open a task to change its dates' : V ? 'Drag a bar to see what it would move. Nothing is saved.' : 'Drag a bar, or its right end, to see what moves') : '')
+          const tools = el('div', { class: 'tools' }, el('span', { class: 'key' }, el('i', { class: 'ring' }), 'promised'), el('span', { class: 'key' }, el('i', { class: 'ring ink' }), 'lands'), el('span', { class: 'key' }, el('i', { class: 'ring lit' }), 'late'), el('button', { onclick: () => { showDone = !showDone; draw() } }, showDone ? 'Hide finished' : 'Show finished'),
+            undated ? el('span', {}, many(undated, 'task has', 'tasks have') + ' no date or size, so not shown') : '', sent ? '' : el('span', { id: 'how' }, V ? 'Drag a bar to see what it would move. Nothing is saved.' : touch ? 'Hold a bar, then drag it, to see what would move' : 'Drag a bar, or its right end, to see what would move. Arrow keys work too, Shift for length'))
           if (!shownT.length) return [tools, el('p', { class: 'dim' }, undated ? 'Nothing open has a date yet. Give a task a size, a date or something it waits for.' : 'Nothing is open here. Show finished to see what was done.')]
           let a = today - 3, z = today + 21
-          for (const t of shownT) { const r = F.get(t.id); a = Math.min(a, Math.max(r.s, today - 60)); z = Math.max(z, Math.min(r.f, today + 400), Math.min(H.num(t.f.due) || 0, today + 400)) }
+          for (const t of shownT) for (const G of trial ? [F, F0] : [F]) { const r = G.get(t.id), p = proj(t); if (!r) continue; a = Math.min(a, Math.max(r.s, today - 60)); z = Math.max(z, Math.min(r.f, today + 400), Math.min(H.num(t.f.due) || 0, today + 400), Math.min((p && H.num(p.f.due)) || 0, today + 400)) }
           a -= 2 + ((a - 2 + 3) % 7); z += 7
           const W = wide ? Math.max(13, Math.min(28, Math.floor((Math.min(innerWidth, 1280) - 50 - LAB) / (z - a + 1)))) : 20 // the whole plan at once, if it can be read
-          const x = (d) => LAB + (Math.min(Math.max(d, a), z) - a) * W, box = el('div', { class: 'tlin', style: { width: x(z) + W + 'px' } }), cal = H.calendar(S)
+          const x = (d) => LAB + (Math.min(Math.max(d, a), z) - a) * W, box = el('div', { class: 'tlin' }), cal = H.calendar(S)
           box.style.setProperty('--lab', LAB + 'px')
           box.style.setProperty('--h', LH + 'px')
           const days = el('div', { class: 'days' }, el('i', {}))
-          for (let d = a; d <= z; d++) {
-            if ((d + 3) % 7 === 0) days.append(el('span', { style: { left: x(d) + 'px' } }, fmt.format(d * 864e5).replace(/^\w+, /, '')))
-            if (!cal.free(d)) box.append(el('div', { class: 'shade', style: { left: x(d) + 'px', width: W + 'px' } }))
+          const rule = (from) => { // the days, from here to the end
+            for (let d = from; d <= z; d++) {
+              if ((d + 3) % 7 === 0) days.append(el('span', { style: { left: x(d) + 'px' } }, fmt.format(d * 864e5).replace(/^\w+, /, '')))
+              if (!cal.free(d)) box.prepend(el('div', { class: 'shade', style: { left: x(d) + 'px', width: W + 'px' } }))
+            }
+            box.style.width = x(z) + W + 'px'
           }
+          rule(a)
           box.append(days, el('div', { class: 'now', style: { left: x(today) + 'px' } }))
-          const bars = new Map(), rowY = new Map(), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), heads = new Set(shownT.map((t) => t.f.parent))
-          let y = 44
+          const bars = new Map(), rowY = new Map(), ends = new Map(), lines = new Map(), tags = new Map(), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), heads = new Set(shownT.map((t) => t.f.parent))
+          let y = 44, rows = null
+          const row = (l, h) => {
+            if (!rows || rows.childElementCount > 39) box.append((rows = el('div', { class: 'rows' })))
+            rows.append(l)
+            rows.style.height = (rows.h = (rows.h || 0) + h) + 'px'
+            y += h
+          }
           const lane = (t, kid) => {
             const r = F.get(t.id), zero = t.f.days === 0 && st(t) !== 'done', grp = heads.has(t.id) && t.f.days === undefined, l = el('div', { class: 'lane' + (kid ? ' kid' : '') })
             const bar = el('div', { class: 'bar ' + st(t) + (zero ? ' zero' : '') + (grp ? ' group' : '') })
-            const can = wide && !sent && !grp && st(t) !== 'done'
+            const can = !sent && !grp && st(t) !== 'done'
             if (can && !zero) bar.append(el('u', {}))
             if (!zero) bar.append(el('s', {}, sent ? '' : st(t) === 'waiting' ? (word(t) && !t.f.waiting_on ? word(t) : 'waiting on ' + (t.f.waiting_on || '?')) : H.person(S, t.f.owner) ? first(who(t)) : ''))
-            l.append(el('button', { class: 'lab', title: label(t), 'aria-label': label(t) + ', ' + when(t).textContent, onclick: () => { if (!sent) sheet(t.id, true) } }, el('span', {}, label(t))), bar)
+            l.append(el('button', { class: 'lab', title: label(t), 'aria-label': label(t) + ', ' + when(t).textContent, 'data-i': t.id, 'aria-describedby': can ? 'how' : null, onkeydown: (e) => arrows(e, t, bar, can), onblur: () => { const h = hand; if (h && h.keys) setTimeout(() => h.drop('wait'), 0) }, onclick: () => { if (!sent) sheet(t.id, true) } }, el('span', {}, label(t))), bar)
             const due = H.num(t.f.due)
             const ring = due !== null && st(t) !== 'done' ? el('div', { class: 'due', style: { left: x(due) + W - (zero ? W / 2 : 0) + 'px' } }) : null
             if (ring) l.append(ring)
             bar.addEventListener('pointerdown', (e) => hold(e, t, bar, can))
             bars.set(t.id, { bar, zero, grp, l, ring })
             rowY.set(t.id, y + LH / 2)
-            y += LH
-            box.append(l)
+            row(l, LH)
           }
-          const inOrder = (ts) => ts.sort((p, q) => F.get(p.id).s - F.get(q.id).s || F.get(p.id).f - F.get(q.id).f || p.pos - q.pos)
+          const O = (t) => F0.get(t.id) || F.get(t.id), inOrder = (ts) => ts.sort((p, q) => O(p).s - O(q).s || O(p).f - O(q).f || p.pos - q.pos) // rows stay put while a change waits
           const ids = new Set(shownT.map((t) => t.id))
           for (const p of [...H.live(S, 'project'), null]) {
             const ts = shownT.filter((t) => (p ? t.f.project === p.id : !proj(t)))
             if (!ts.length) continue
-            box.append(el('div', { class: 'lane head' }, el('div', { class: 'lab' }, el('span', {}, p ? label(p) : 'No project'))))
-            y += 50
+            const l = el('div', { class: 'lane head' }, el('div', { class: 'lab' }, el('span', {}, p ? label(p) : 'No project')))
+            if (p && H.projectEnd(S, F, p.id)[1]) { // the promise, open, and where the project lands, filled
+              const e = { l, gap: el('div', { class: 'gap' }), land: el('div', { class: 'land' }, el('s', {})), was: el('div', { class: 'due was', hidden: true }) }, due = H.num(p.f.due)
+              l.append(e.gap, e.was, due !== null ? el('div', { class: 'due', style: { left: x(due) + W + 'px' } }) : '', e.land)
+              ends.set(p.id, e)
+            }
+            row(l, 50)
             const seen = new Set(), walk = (t, k) => { if (seen.has(t.id)) return; seen.add(t.id); lane(t, k); inOrder(ts.filter((c) => c.f.parent === t.id)).forEach((c) => walk(c, true)) }
             inOrder(ts.filter((t) => !ids.has(t.f.parent))).forEach((t) => walk(t, false))
             ts.forEach((t) => walk(t, false))
           }
           svg.setAttribute('width', x(z)); svg.setAttribute('height', y)
           box.append(svg)
+          const put = (e, k, v) => { if (e['_' + k] !== v) { e['_' + k] = v; e.style[k] = v + 'px' } } // a style is only written when it changes: that is what keeps a drag smooth
           const place = (G, ghosts) => {
+            drawn = G
+            landed = new Map(landed)
+            let far = z
+            for (const i of bars.keys()) if (G.has(i)) far = Math.max(far, Math.min(G.get(i).f, today + 400))
+            if (far > z) { const from = z + 1; z = far + 7; rule(from); svg.setAttribute('width', x(z)) }
             for (const [i, b] of bars) {
-              const r = G.get(i), l = b.zero ? x(r.f) + W / 2 : x(r.s), w = Math.max(x(r.f) + W - x(r.s), 8)
-              if (ghosts && !b.ghost && (r.f !== F.get(i).f || r.s !== F.get(i).s) && !b.zero) { const q = F.get(i); b.ghost = el('div', { class: 'ghost', style: { left: x(q.s) + 'px', width: x(q.f) + W - x(q.s) + 'px' } }); b.l.append(b.ghost) }
-              if (b.ghost && (!ghosts || (r.f === F.get(i).f && r.s === F.get(i).s))) { b.ghost.remove(); b.ghost = null }
-              b.bar.style.left = l + 'px'
-              b.bar.style.width = w + 'px'
-              b.bar.classList.toggle('over', r.late)
-              if (b.ring) b.ring.classList.toggle('pass', r.late)
+              const r = G.get(i) || F.get(i)
+              if (!r) continue // deleted a moment ago
+              const q = F0.get(i), off = ghosts && q && !b.zero && (r.f !== q.f || r.s !== q.s), l = b.zero ? x(r.f) + W / 2 : x(r.s), w = Math.max(x(r.f) + W - x(r.s), 8)
+              if (off && !b.ghost) { b.ghost = el('div', { class: 'ghost', style: { left: x(q.s) + 'px', width: x(q.f) + W - x(q.s) + 'px' } }); b.l.append(b.ghost) }
+              if (b.ghost && !off) { b.ghost.remove(); b.ghost = null }
+              put(b.bar, 'left', l)
+              put(b.bar, 'width', w)
+              if (b.late !== r.late) { b.late = r.late; b.bar.classList.toggle('over', r.late); if (b.ring) b.ring.classList.toggle('pass', r.late) }
               b.at = [b.zero ? l + 8 : l + w, l]
             }
             const hot = new Set()
-            for (const p of H.live(S, 'project')) { const [e, last] = H.projectEnd(S, G, p.id); if (last && G.get(last).late) { const c = H.chain(G, last); c.forEach((i, n) => n && hot.add(c[n - 1] + ' ' + i)) } }
-            svg.replaceChildren()
-            const mark = (tag) => svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', tag)), says = new Map()
+            for (const p of H.live(S, 'project')) {
+              const [e, last] = H.projectEnd(S, G, p.id), due = H.num(p.f.due), m = ends.get(p.id)
+              if (last && G.get(last).late) { const c = H.chain(G, last); c.forEach((i, n) => n && hot.add(c[n - 1] + ' ' + i)) }
+              if (!m || e === null) continue
+              const late = due !== null && e > due, s0 = S0.get(p.id), old = ghosts && s0 ? H.projectEnd(S0, F0, p.id)[0] : null, says = late ? many(e - due, 'day') + ' late' : ''
+              landed.set(p.id, e)
+              put(m.land, 'left', x(e) + W)
+              if (m.says !== says) { m.says = says; m.land.firstChild.textContent = says; m.land.classList.toggle('over', late); m.gap.hidden = !late }
+              if (late) { put(m.gap, 'left', x(due) + W + 11); put(m.gap, 'width', Math.max(0, x(e) - x(due) - 22)) }
+              const moved = old !== null && old !== e
+              if (moved) put(m.was, 'left', x(old) + W)
+              m.was.hidden = !moved
+            }
+            const says = new Map(), mark = (tag, at, k) => { let e = at.get(k); if (!e) { e = document.createElementNS('http://www.w3.org/2000/svg', tag); at.set(k, e); svg.append(e) } return e }
             for (const t of shownT) for (const d of t.f.after || []) {
-              const p = bars.get(d), q = bars.get(t.id), g = t.f['gap:' + d], head = g && g.startsWith('start')
-              if (!p || !q || d === t.id) continue
-              const y1 = rowY.get(d), y2 = rowY.get(t.id), x1 = p.at[head ? 1 : 0] - (head && p.zero ? 8 : 0), x2 = q.at[1] - (q.zero ? 8 : 0), path = mark('path'), m = Math.max(x1 + 7, x2 - 9), up = y2 < y1 ? -1 : 1
+              const p = bars.get(d), q = bars.get(t.id), k = d + ' ' + t.id, g = t.f['gap:' + d], head = g && g.startsWith('start')
+              if (!p || !q || !p.at || !q.at || d === t.id) continue
+              const y1 = rowY.get(d), y2 = rowY.get(t.id), x1 = p.at[head ? 1 : 0] - (head && p.zero ? 8 : 0), x2 = q.at[1] - (q.zero ? 8 : 0), m = Math.max(x1 + 7, x2 - 9), up = y2 < y1 ? -1 : 1
               if (g) says.set(t.id, [...(says.get(t.id) || []), H.gapShort(g)])
-              path.setAttribute('d', head ? `M${x1} ${y1}H${Math.min(x1, x2) - 9}V${y2}H${x2}` : x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - (LH / 2) * up}H${x2 - 7}V${y2}H${x2}`)
-              if (hot.has(d + ' ' + t.id)) path.setAttribute('class', 'hot')
+              const to = head ? `M${x1} ${y1}H${Math.min(x1, x2) - 9}V${y2}H${x2}` : x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - (LH / 2) * up}H${x2 - 7}V${y2}H${x2}`, now = to + hot.has(k), path = mark('path', lines, k)
+              if (path._now !== now) { path._now = now; path.setAttribute('d', to); path.classList.toggle('hot', hot.has(k)) }
             }
             for (const [i, xs] of says) { // the gap, once, in the empty space before the bar it holds back
-              const e = mark('text'), q = bars.get(i)
-              e.setAttribute('x', q.at[1] - (q.zero ? 22 : 14)); e.setAttribute('y', rowY.get(i) + 4)
-              e.textContent = xs.join(', ')
+              const e = mark('text', tags, i), q = bars.get(i), at = q.at[1] - (q.zero ? 22 : 14)
+              if (e._at !== at) { e._at = at; e.setAttribute('x', at); e.setAttribute('y', rowY.get(i) + 4); e.textContent = xs.join(', ') }
             }
           }
-          place(F)
-          function hold(e, t, bar, can) {
-            if (e.button) return
-            if (e.pointerType === 'mouse') { e.preventDefault(); getSelection().removeAllRanges() } // else the browser starts a drag of its own
-            const size = e.target.tagName === 'U', x0 = e.clientX, r = F.get(t.id), who = t.f.owner, tl = box.parentNode, sl = tl.scrollLeft
-            let last = e, pull = 0, dd = 0, steps = null, moved = false, held = false
-            const can2 = can && e.pointerType === 'mouse' && (size || st(t) !== 'doing')
-            const nudge = () => { // held at the edge, the timeline moves along
-              const q = tl.getBoundingClientRect(), way = last.clientX > q.right - 30 && last.clientX > x0 ? 1 : last.clientX < q.left + LAB + 30 && last.clientX < x0 ? -1 : 0
-              if (way && held) tl.scrollLeft += way * 6
-            }
-            const slid = () => { if (held) move(last) }
-            const move = (ev) => {
-              if (!can2) return
-              last = ev
-              if (!moved && Math.abs(ev.clientX - x0) < 4) return
-              if (!held) { held = moved = dragging = true; document.body.classList.add('drag'); bar.classList.add('held'); pull = setInterval(nudge, 16); tl.addEventListener('scroll', slid); try { bar.setPointerCapture(e.pointerId) } catch {} }
-              const n = Math.round((ev.clientX - x0 + tl.scrollLeft - sl) / W)
-              if (n === dd && steps !== null) return
-              dd = n
-              const cal = H.calendar(S), set = {}
-              if (size) {
-                const from = st(t) === 'doing' ? Math.max(today, r.s) : r.s, k = Math.max(1, cal.count(from, Math.max(from, r.f + dd), who))
-                set[st(t) === 'doing' ? 'left' : 'days'] = k
-              } else {
-                set.start = H.iso(Math.max(today, cal.step(Math.max(today, r.s + dd), who, dd < 0 ? -1 : 1)))
-                if (t.f.days === undefined) set.days = Math.max(1, cal.count(r.s, r.f, who))
+          const seen0 = drawn, land0 = landed
+          place(F, !!trial)
+          chart = place
+          if (seen0) for (const [i, b] of bars) { const r = seen0.get(i); if (r && r !== F.get(i)) { put(b.bar, 'left', b.zero ? x(r.f) + W / 2 : x(r.s)); put(b.bar, 'width', Math.max(x(r.f) + W - x(r.s), 8)) } }
+          for (const [i, m] of ends) if (land0.has(i)) put(m.land, 'left', x(land0.get(i)) + W) // from where they were last seen, to slide to where they are now
+
+          /* A bar in the hand, by mouse, finger or keys. The dates are worked out once a frame at most; when that is slow, one frame works them out and the next draws them. */
+          let hand = null
+          function take(i, bar, by) {
+            const t = S.get(i), r = F.get(i), who = t.f.owner, doing = st(t) === 'doing', cal = H.calendar(S)
+            let move = 0, size = 0, set = null, want = false, done = null, raf = 0, slow = false, shut = false
+            const frame = () => {
+              raf = 0
+              if (shut) return
+              if (by.edge && by.edge()) to(...by.at())
+              if (done) { show(done); done = null } else if (want) {
+                want = false
+                const t0 = performance.now()
+                let S1 = S, G = F
+                if (set) {
+                  const x = S.get(i), f = { ...x.f, ...set, ...(set.left ? { left_at: H.iso(today) } : {}) }
+                  for (const k of Object.keys(f)) if (f[k] === null) delete f[k]
+                  S1 = new H.State(S)
+                  S1.set(i, { ...x, f })
+                  G = H.forecast(S1, today)
+                }
+                slow = slow || performance.now() - t0 > 4
+                if (slow) done = [S1, G]
+                else show([S1, G])
               }
-              steps = dd ? [{ do: 'set', ref: t.id, set }] : []
-              let G = F, S1 = S
-              if (dd) { S1 = new H.State(S); S1.set(t.id, { ...t, f: { ...t.f, ...set, ...(set.left ? { left_at: H.iso(today) } : {}) } }); G = H.forecast(S1, today) }
+              if (want || done || by.edge) next()
+            }
+            const next = () => { raf = raf || requestAnimationFrame(frame) }
+            const show = ([S1, G]) => {
               place(G, true)
-              const m = moves(S1, G), others = m.moved.filter((q) => q.id !== t.id), g = G.get(t.id)
-              fill($('read'), el('p', {}, m.lines[0] || label(t) + ': ' + (g.s === g.f ? nice(g.f) : nice(g.s) + ' to ' + nice(g.f))), el('p', {}, others.length ? 'Moves ' + many(others.length, 'other task') + ': ' + others.slice(0, 4).map((q) => label(S.get(q.id))).join(', ') + (others.length > 4 ? ' and more' : '') : !size && dd < 0 && g.s === r.s && g.f === r.f ? 'It can\'t start sooner: it waits for something else' : 'Nothing else moves'))
+              const m = tell(S1, G, [i]), g = G.get(i)
+              fill($('read'), told(m, label(t) + ': ' + (g.s === g.f ? nice(g.f) : nice(g.s) + ' to ' + nice(g.f))), m.others.length ? '' : el('p', {}, move < 0 && !size && g.s === r.s && g.f === r.f ? 'It can\'t start sooner: it waits for something else' : 'Nothing else moves'), by.keys ? el('p', {}, 'Enter to let go, Escape to put it back') : '')
               $('read').hidden = false
             }
-            const end = (ev) => {
-              removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc); clearInterval(pull); tl.removeEventListener('scroll', slid)
-              bar.classList.remove('held'); $('read').hidden = true; dragging = false; document.body.classList.remove('drag')
-              if (!moved) { if (ev.type === 'pointerup' && !sent) sheet(t.id, true); return }
-              if (ev.type === 'pointerup' && steps && steps.length && canEdit()) act(steps, label(t) + ' moved')
-              else place(F)
-              if (stale) draw()
+            const to = (m, z) => {
+              if (doing) { z = z || m; m = 0 } // under way: only its end can move
+              if (m === move && z === size && (set || want)) return
+              move = m; size = z; set = null
+              if (m) {
+                const o = S0.get(i), b = F0.get(i)
+                if (trial && o && r.s + m === b.s) { set = { start: o.f.start || null }; if (o.f.days === undefined && r.f - r.s === b.f - b.s) set.days = null } // carried back to where it was
+                else { set = { start: H.iso(Math.max(today, cal.step(Math.max(today, r.s + m), who, m < 0 ? -1 : 1))) }; if (t.f.days === undefined) set.days = Math.max(1, cal.count(r.s, r.f, who)) }
+              }
+              if (z) { const from = doing ? Math.max(today, r.s) : r.s; set = { ...set, [doing ? 'left' : 'days']: Math.max(1, cal.count(from, Math.max(from, r.f + z), who)) } }
+              want = true
+              next()
             }
-            const esc = (ev) => { if (ev.key === 'Escape') end({ type: 'cancel' }) }
-            addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end); addEventListener('keydown', esc)
+            const drop = (how) => {
+              if (shut) return
+              shut = true
+              hand = redo = null
+              cancelAnimationFrame(raf)
+              removeEventListener('keydown', esc)
+              if (by.end) by.end()
+              bar.classList.remove('held'); $('read').hidden = true; dragging = false; document.body.classList.remove('drag')
+              if (how === 'go' && !by.keys) held = false // the finger or button is up
+              if (how !== 'back' && set && canEdit()) { act([{ do: 'set', ref: i, set }], label(t) + ' moved', undefined, how === 'wait'); if (trial) { trial.from = i; clear(i) } else if (by.keys) focusRow(i) } else place(F, !!trial)
+              if (stale || late) draw()
+            }
+            const esc = (ev) => { if (ev.key === 'Escape') drop('back') }
+            addEventListener('keydown', esc)
+            dragging = true
+            redo = () => { if (S.has(i) && !S.get(i).f.deleted) { want = true; next() } else { drop('back'); toast('Somebody just deleted ' + label(t) + '.') } }
+            document.body.classList.add('drag'); bar.classList.add('held')
+            $('read').classList.toggle('up', bar.getBoundingClientRect().bottom > innerHeight - 190)
+            if (by.edge) next()
+            hand = { to, drop, t, keys: by.keys, at: () => [move, size] }
+            return hand
+          }
+          function hold(e, t, bar, can) {
+            if (e.button) return
+            if (hand) return hand.keys && hand.drop('wait')
+            const mouse = e.pointerType === 'mouse', q = bar.getBoundingClientRect(), size = can && !bar.classList.contains('zero') && (e.target.tagName === 'U' || (!mouse && q.width > 44 && e.clientX > q.right - 20)), x0 = e.clientX, y0 = e.clientY, s0 = tl.scrollLeft
+            if (mouse) { e.preventDefault(); getSelection().removeAllRanges() } // else the browser starts a drag of its own
+            let at = x0, far = false, h = null
+            const days = () => { const n = Math.round((at - x0 + tl.scrollLeft - s0) / W); return size ? [0, n] : [n, 0] }
+            const box0 = tl.getBoundingClientRect(), lift = () => {
+              const now = S.get(t.id)
+              if (!can || !bar.isConnected || !now || now.f.deleted || (!size && st(now) === 'doing' && mouse)) return
+              try { bar.setPointerCapture(e.pointerId) } catch {}
+              h = take(t.id, bar, { at: days, end: off, edge: () => { const way = at > box0.right - 28 && at > x0 ? 1 : at < box0.left + LAB + 12 && at < x0 ? -1 : 0, was = tl.scrollLeft; if (way) tl.scrollLeft += way * 6; return tl.scrollLeft !== was } })
+              h.to(...days())
+              tl.addEventListener('scroll', slid)
+            }
+            const slid = () => h.to(...days()) // scrolled with a wheel, the bar stays under the pointer
+            const wait = mouse ? 0 : setTimeout(lift, 350) // a finger holds first, so that a swipe still scrolls
+            const move = (ev) => {
+              if (ev.pointerId !== e.pointerId) return
+              at = ev.clientX
+              if (h) return h.to(...days())
+              if (Math.hypot(at - x0, mouse ? 0 : ev.clientY - y0) < (mouse ? 4 : 9)) return
+              far = true
+              if (mouse) lift()
+              else clearTimeout(wait)
+            }
+            const off = () => { clearTimeout(wait); tl.removeEventListener('scroll', slid); removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
+            const end = (ev) => {
+              if (ev.pointerId !== e.pointerId) return
+              off()
+              if (h) h.drop(ev.type === 'pointerup' ? 'go' : 'back')
+              else if (!far && ev.type === 'pointerup' && !sent) sheet(t.id, true)
+            }
+            addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+          }
+          /* The same by keyboard, from a task's name: left and right move it a day, with Shift its length. */
+          function arrows(e, t, bar, can) {
+            const way = { ArrowRight: 1, ArrowLeft: -1 }[e.key], up = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+            if (way && can && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault()
+              const h = hand || take(t.id, bar, { keys: true }), [m, z] = h.at()
+              if (e.shiftKey && !bar.classList.contains('zero')) h.to(m, z + way)
+              else h.to(m + way, z)
+            } else if (hand && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); hand.drop('go') }
+            else if (up && !hand) { const xs = [...box.querySelectorAll('button.lab')], x = xs[xs.indexOf(e.currentTarget) + up]; if (x) { e.preventDefault(); x.focus() } }
           }
           const tl = el('div', { class: 'tl', tabindex: '0', 'aria-label': 'Timeline' }, box)
+          tl.addEventListener('touchmove', (e) => { if (hand) e.preventDefault() }, { passive: false })
+          tl.addEventListener('contextmenu', (e) => { if (e.target.closest('.bar') && matchMedia('(pointer: coarse)').matches) e.preventDefault() })
           tl.dataset.at = Math.max(0, x(today) - LAB - W * 3)
           return [tools, el('div', {}, tl)]
         }
@@ -704,7 +949,7 @@
         /* ---- one task ---- */
         function sheet(i, fresh) {
           const t = S.get(i), box = $('sheet')
-          if (!t || t.f.deleted) { open = null; box.hidden = true; return }
+          if (!t || t.f.deleted) { if (box.hidden) open = null; else shut(); return }
           const was = open === i && !box.hidden ? box.scrollTop : 0, here = fresh ? null : spot(box)
           if (box.hidden) { back = spot(document.body); if (!history.state || history.state.sheet !== i) mark({ sheet: i }) } else if (open !== i) try { history.replaceState({ sheet: i }, '', '#' + view) } catch {}
           open = i
@@ -757,7 +1002,7 @@
           if (fresh) box.querySelector('.x').focus()
           else here()
         }
-        const cover = () => { for (const e of [document.querySelector('header'), $('main'), $('ask')]) e.inert = !!open && innerWidth <= 480 } // on a phone a task fills the screen
+        const cover = () => { for (const e of [document.querySelector('header'), $('main'), $('ask')]) e.inert = !!open && innerWidth <= 480 && !(trial && e.id === 'ask') } // on a phone a task fills the screen, but for the question
         function shut() {
           open = null
           $('sheet').hidden = true
@@ -814,15 +1059,18 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
           if (e.k === 'note') return 'Note on ' + n(e.f.on) + ': ' + e.f.text
           if (e.f.deleted) return 'Delete ' + label(x)
           const bits = Object.entries(e.f).filter(([k]) => W[k] !== '' && !['title', 'name'].includes(k)).map(([k, v]) => k.startsWith('gap:') ? 'can start ' + H.gapSays(v || '', n(k.slice(4))) : (W[k] || k.replace(/^x:/, '')) + ' ' + (v === null ? 'cleared' : k === 'after' ? v.map(n).join(', ') : k === 'off' ? v.map((r) => r.join(' to ')).join(', ') : ['owner', 'project', 'parent'].includes(k) ? n(v) : k === 'status' && e.k === 'task' ? H.word(S1, { f: e.f }) || v : ['due', 'start', 'until', 'gone'].includes(k) ? nice(H.num(v)) : k === 'days' && !v ? 'milestone' : ['days', 'lead', 'left'].includes(k) ? many(v, 'day') : String(v)))
-          return (S.has(e.id) ? '' : 'New ' + e.k + ': ') + label(x) + (bits.length ? ', ' + bits.join(', ') : '')
+          return (S0.has(e.id) ? '' : 'New ' + e.k + ': ') + label(x) + (bits.length ? ', ' + bits.join(', ') : '')
         }
         async function submit(q) {
-          const out = $('out'), mine = ++asking, text = (s) => fill(out, el('p', {}, s)), close = () => { out.hidden = true; talk = null; $('say').focus({ preventScroll: true }) }
+          const out = $('out'), mine = ++asking, close = () => { out.hidden = true; talk = null; $('say').focus({ preventScroll: true }) }
+          const text = (s) => { if (trial && !busy) { trial.aside = s; showCard() } else fill(out, el('p', {}, s)) } // a change that waits stays on the card, under what was said
           out.hidden = false
           if (!sample) { text('Claude isn\'t available on this page for you. You can still change any task by opening it.'); return }
-          const stop = el('button', { class: 'btn', onclick: () => { asking++; $('go').disabled = false; close() } }, 'Stop')
+          const stop = el('button', { class: 'btn', onclick: () => { asking++; busy = false; $('go').disabled = false; if (trial) { showCard(); $('say').focus({ preventScroll: true }) } else close() } }, 'Stop')
+          if (trial) trial.aside = ''
+          busy = true
           fill(out, el('p', {}, 'Reading the plan'), stop)
-          const slow = setTimeout(() => (out.firstChild.textContent = 'Still working on it. Your words stay in the box if you stop.'), 15000)
+          const slow = setTimeout(() => (out.firstChild.textContent = 'Still working on it. Your words stay in the box if you stop.'), 15000), had = talk
           $('go').disabled = true
           const msgs = [...(talk || []), { role: 'user', content: (talk ? '' : RULES + '\n\nPLAN\n' + JSON.stringify(context(q)) + '\n\n') + 'THEY SAY\n' + q }]
           const heard = () => { // only now: until there is an answer that can be used, the words stay where they are
@@ -836,19 +1084,21 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
             if (mine !== asking) return
             if (!a || typeof a !== 'object' || (typeof a.say !== 'string' && !Array.isArray(a.steps))) throw new Error('not an answer')
             const steps = Array.isArray(a.steps) ? a.steps : [], said = typeof a.say === 'string' ? a.say : ''
-            if (!steps.length) heard()
-            if (!steps.length) { fill(out, el('p', {}, said || 'I didn\'t find anything to change in that.'), el('button', { class: 'btn', onclick: close }, 'Close')); return }
-            const c = H.change([...events, ...pending.flat()], steps, writer(), today, 'said on the page'), m = moves(c.S, H.forecast(c.S, today)), other = m.moved.filter((x) => !c.events.some((e) => e.id === x.id))
+            busy = false
+            const plain = (s) => (trial ? text(s) : fill(out, el('p', {}, s), el('button', { class: 'btn', onclick: close }, 'Close')))
+            if (!steps.length) { heard(); plain(said || 'I didn\'t find anything to change in that.'); return }
+            const base = had && trial && trial.before !== undefined ? trial.before : trial // what it proposed a moment ago makes room for what it proposes now
+            const c = H.change([...saved(), ...(base ? base.es : [])], steps, writer(), today, 'said on the page')
             heard()
-            if (!c.events.length) { fill(out, el('p', {}, said || 'The plan already says that.'), el('button', { class: 'btn', onclick: close }, 'Close')); return }
-            fill(out, el('p', {}, said), el('ul', {}, c.events.slice(0, 30).map((e) => el('li', {}, describe(e, c.S))), c.events.length > 30 ? el('li', {}, 'and ' + (c.events.length - 30) + ' more') : ''),
-              ...m.lines.map((l) => el('p', { class: / after its promise$/.test(l) ? 'mv' : null }, l)), other.length ? el('p', { style: { color: 'var(--mist)' } }, 'Also moves: ' + other.slice(0, 6).map((x) => label(S.get(x.id)) + ' to ' + nice(x.to)).join(', ') + (other.length > 6 ? ' and ' + (other.length - 6) + ' more' : '')) : '',
-              el('button', { class: 'btn go', onclick: () => { close(); if (act(steps, 'Saved', 'said on the page') === false) toast('The plan changed meanwhile. Say it again.') } }, 'Save'), el('button', { class: 'btn', onclick: close }, 'Leave it'))
+            if (!c.events.length) { plain(said || 'The plan already says that.'); return }
+            trial = base
+            ask(c, 'Saved', { say: said, before: base })
           } catch (e) {
             if (mine !== asking) return
+            busy = false
             if (e && e.code === 'not_granted') sample = null
             text(e instanceof H.Stop ? 'That can\'t be done as asked: ' + e.message + '. Nothing was saved, and your words are still in the box.' : e && e.code === 'rate_limited' ? 'Claude is busy. Try again in a minute. Your words are still in the box.' : e && e.code === 'not_granted' ? 'Claude isn\'t allowed on this page. You can still change any task by opening it.' : 'That didn\'t work. Your words are still in the box.')
-          } finally { clearTimeout(slow); if (mine === asking) $('go').disabled = false }
+          } finally { clearTimeout(slow); if (mine === asking) { busy = false; $('go').disabled = false } }
         }
 
         /* ---- start ---- */
@@ -857,7 +1107,7 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
         $('say').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit() } })
         $('say').addEventListener('input', () => keep.set('say', $('say').value)) // a reload doesn't lose it
         $('say').value = keep.get('say') || ''
-        let press = false, keys = false
+        let press = false, keys = false, tabbed = false
         const free = () => { press = held = false; if (late) draw() }
         addEventListener('pointerdown', () => { press = held = true; keys = false; clearTimeout(free.t); free.t = setTimeout(free, 1500) }, true) // a list the browser opens never says when it is let go
         for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => setTimeout(free, 0), true)
@@ -865,8 +1115,8 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
           press = held = false // what is clicked draws at once
           if (e.detail > 1 && e.target.closest && e.target.closest('button')) { e.preventDefault(); e.stopPropagation() } // the second click of a double click lands on whatever moved there
         }, true)
-        addEventListener('keydown', (e) => { keys = true; if (e.repeat && e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') e.preventDefault() }, true)
-        addEventListener('beforeunload', (e) => { if (pending.length || failed.length) e.preventDefault() })
+        addEventListener('keydown', (e) => { keys = true; tabbed = e.key === 'Tab'; if (e.repeat && e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') e.preventDefault() }, true)
+        addEventListener('beforeunload', (e) => { if (pending.length || failed.length || trial) e.preventDefault() })
         addEventListener('online', again)
         addEventListener('popstate', (e) => {
           const i = e.state && e.state.sheet
@@ -874,7 +1124,7 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
           if (i && ready && !sent && S.get(i)) { if (open !== i) sheet(i, true) } else if (open) shut()
         })
         $('sheet').addEventListener('focusout', () => setTimeout(() => { if (stale && !$('sheet').contains(document.activeElement)) draw() }, 0))
-        addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !dragging) { document.activeElement.blur(); shut() } })
+        addEventListener('keydown', (e) => { if (e.key !== 'Escape' || dragging) return; if (trial) { document.activeElement.blur(); putBack() } else if (open) { document.activeElement.blur(); shut() } })
         addEventListener('hashchange', () => go(location.hash.slice(1)))
         let width = innerWidth
         addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; draw(); cover() } })
@@ -913,7 +1163,9 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
             ready = true
             const have = new Set(events.map((e) => e.tx)), opened = !take.drawn && history.state && history.state.sheet
             pending = pending.filter((p) => !have.has(p[0].tx))
+            const m = trial && JSON.stringify(effect().lines)
             rebuild()
+            if (trial) news(m)
             take.drawn = true
             draw()
             if (opened) sheet(opened) // the task that was open before a reload

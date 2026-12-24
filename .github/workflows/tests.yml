@@ -34,3 +34,5 @@ jobs:
       - run: node tests/test_page_gaps.js
       - run: node tests/test_page_status.js
       - run: node tests/test_page_page.js
+      - run: node tests/test_page_ask.js
+      - run: node tests/test_page_together.js

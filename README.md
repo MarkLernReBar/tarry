@@ -2,7 +2,7 @@
 
 Project plans that work out their own dates. A free plugin that lives in Claude. **[What it does and what it doesn't](plugin/README.md)**
 
-![Dragging one task: the project lands four days after its promise, and the three tasks it moves are named](plugin/docs/timeline.png)
+![One task dragged later: the project would land seven days after its promise, the four tasks that move are named, and nothing is saved until you say so](plugin/docs/timeline.png)
 
 In Claude Code:
 

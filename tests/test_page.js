@@ -71,14 +71,15 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   assert.deepEqual([both.days, both.due], [3, '2027-01-06'])
   assert.equal(await ben.locator('#sheet input[type=number]').inputValue(), '3')
   // each links the other way round, neither having seen the other's: both are told, and either can undo it
-  const waits = async (p, n, on) => { await sheet(p, n); await p.locator('#sheet select').last().selectOption(on); await p.waitForTimeout(80) }
+  const yes = async (p) => { if (await p.locator('#out .go').isVisible()) await p.click('#out .go'); await p.waitForTimeout(80) } // a big change waits for Save
+  const waits = async (p, n, on) => { await sheet(p, n); await p.locator('#sheet select').last().selectOption(on); await p.waitForTimeout(80); await yes(p) }
   await ben.evaluate((e) => fake.push(e), H.change(await ben.evaluate(() => fake.events()), [{ do: 'task', as: 'q', set: { title: 'Photos', project: id('Site'), days: 1 } }], 'ben', today).events); await meet()
   const photos = [...(await state(ana)).values()].find((x) => x.f.title === 'Photos').id
   await waits(ana, 'Photos', id('Copy')); await waits(ben, 'Copy', photos); await meet(); await alike()
   for (const p of [ana, ben]) assert.match(await p.textContent('#sub'), /Copy and Photos wait for each other|Photos and Copy wait for each other/)
-  await sheet(ben, 'Copy'); await ben.locator('#sheet input[type=number]').fill('4'); await ben.locator('#sheet input[type=number]').press('Enter'); await ben.waitForTimeout(80)
+  await sheet(ben, 'Copy'); await ben.locator('#sheet input[type=number]').fill('4'); await ben.locator('#sheet input[type=number]').press('Enter'); await ben.waitForTimeout(80); await yes(ben) // in a circle, which dates move depends on whose link came last
   assert.equal((await state(ben)).get(id('Copy')).f.days, 4)
-  await ben.locator('#sheet [aria-label="Stop waiting for Photos"]').click(); await ben.waitForTimeout(80); await meet(); await alike()
+  await ben.locator('#sheet [aria-label="Stop waiting for Photos"]').click(); await ben.waitForTimeout(80); await yes(ben); await meet(); await alike()
   assert.doesNotMatch(await ana.textContent('#sub'), /wait for each other/)
   // Claude is busy twice, then not: saved without a word. Down for longer: nothing typed is lost
   p = await open(fake(seed), '#today')
