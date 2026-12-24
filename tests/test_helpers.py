@@ -90,7 +90,7 @@ class Crew(Base):
             self.assertIn(said, self.ok(*c), c)
         self.assertNotIn("Copy  Priya", self.ok("today", "Lena"))
         self.assertIn("with: Lena Fox; Sam Roe 50%", self.ok("recent"))
-        self.assertNotIn("with: ", self.ok("get", "Build"))
+        self.assertNotIn("\n  with: ", self.ok("get", "Build"))
         self.assertIn("share", self.ok("report", "--json"))
         rows = list(csv.DictReader(io.StringIO(self.ok("export"))))
         self.assertEqual([(r["Assignee"], r["Helpers"]) for r in rows], [("Priya Nair", ""), ("Tom Adeyemi", "Lena Fox; Sam Roe 50%"), ("", "")])

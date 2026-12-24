@@ -46,7 +46,7 @@ An export has due dates but rarely sizes or links, so the forecast can only repe
 
 1. Look at what the old tool couldn't know. A launch or a deadline is a moment, not a day's work: `days=0`. A task with parts and a size of its own: the size is for the whole, and the parts are inside it. A part with a date holds its parent until that date; `why` says so.
 2. `T check` shows what is missing. Propose links ("Build waits for design, right?") and sizes for the open tasks, as one list. Write what they confirm.
-3. Then `T why "<project>"` and `T load`. This is the moment they see something their old tool never told them. Lead with it.
+3. Then `T why "<project>"` and `T load`. This is the moment they see something their old tool may never have told them. Lead with it.
 4. Old rubbish: offer to mark finished projects done and to delete tasks long past due that nobody owns. Show the list first.
 
 Tell them to run both side by side for a week before cancelling, and to keep the export file.

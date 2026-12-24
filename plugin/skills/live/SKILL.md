@@ -37,7 +37,7 @@ Changes only ever get added, so two people can't overwrite each other's work. If
 
 ## Sharing
 
-The owner shares it from the page itself. Teammates need to be a **Contributor**: Viewers see an empty page by design. Add everyone to the plan as people first; each picks their name at the top right, which gives them their own list and signs their changes. Everyone who can use the page can see the whole plan. Never suggest a public link. For a client, send `T view "<project>" --no-notes`.
+The owner shares it from the page itself. Teammates need to be a **Contributor**: Viewers see an empty page by design. Add everyone to the plan as people first; each picks their name at the top right, which gives them their own list and signs their changes. Everyone who can use the page can see the whole plan. Never suggest a public link. For a client, send `T view "<project>" --outside`.
 
 ## What the page can't do
 
