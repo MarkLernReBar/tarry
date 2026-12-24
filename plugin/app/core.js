@@ -588,8 +588,18 @@
           if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
             if (old) for (const n of Object.keys(old.f)) g[n] = null
-            for (const n of ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent']) if (own(y.f, n)) g[n] = y.f[n]
+            for (const n of Object.keys(y.f)) if (n.startsWith('x:') || ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent'].includes(n)) g[n] = y.f[n]
+            const links = new Map()
+            for (const d of y.f.after || []) {
+              const x = S.get(d), [root, m] = turn(d)
+              if (!x || x.k !== 'task' || x.f.deleted) continue
+              if (x.f.every === y.f.every) links.set(root + '~' + (m + 1), y.f['gap:' + d]) // the next one of that, there already or not
+              else if (st(x) !== 'done') links.set(d, y.f['gap:' + d])
+            }
+            for (const [d, v] of links) if (v) g['gap:' + d] = v
+            if (links.size) g.after = [...links.keys()]
             put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today, monthDay(S, y))) })
+            if (loop(S, i)) put('task', i, { after: null })
           }
         }
       } else throw new Stop('Unknown step: ' + op.do)

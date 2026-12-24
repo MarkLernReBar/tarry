@@ -41,4 +41,4 @@ The owner shares it from the page itself. Teammates need to be a **Contributor**
 
 ## What the page can't do
 
-Reports, imports, copies of projects, statuses of their own (adding or changing one; using them works on the page) and time away run here, not on the page (time away works if they type it in the box). It sends no notifications. A change that can't be saved is taken back and offered again with "Try again". If a new version of this plugin changes the page, publish the three files again to the same artifact; the plan stays.
+Reports, imports, copies of projects, moving many tasks at once, statuses of their own (adding or changing one; using them works on the page) and time away run here, not on the page (time away works if they type it in the box). It sends no notifications. A change that can't be saved is taken back and offered again with "Try again". If a new version of this plugin changes the page, publish the three files again to the same artifact; the plan stays.
