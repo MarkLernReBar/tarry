@@ -16,7 +16,7 @@
       .top, nav, .band, main > * { max-width: 1280px; margin-inline: auto; padding-inline: 24px; }
       .top { display: flex; align-items: center; gap: 14px; padding-top: 14px; }
       .top b { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      #who { border: 1px solid var(--seam); border-radius: var(--r); background: var(--night); padding: 8px; max-width: 190px; min-height: 40px; }
+      #who { border: 1px solid var(--edge); border-radius: var(--r); background: var(--night); padding: 8px; max-width: 190px; min-height: 44px; }
       nav { display: flex; gap: 4px; padding-inline: 14px; overflow-x: auto; scrollbar-width: none; position: relative; }
       nav button { flex: none; padding: 11px 10px; min-height: 44px; color: var(--mist); }
       nav button:hover { color: var(--bone); }
@@ -24,7 +24,7 @@
       nav button:focus-visible { outline-offset: -3px; }
       .band { padding-block: 34px 38px; background: var(--mark) right 24px center/300px auto no-repeat; }
       .band h1 { max-width: 17em; padding-right: 330px; }
-      .band p { margin: 10px 0 0; color: var(--mist); max-width: 62ch; padding-right: 0; }
+      .band p { margin: 10px 0 0; color: var(--mist); max-width: 62ch; padding-right: 0; overflow-wrap: anywhere; }
       .slim .band { padding-block: 18px 22px; background-size: 190px auto; }
       .slim .band h1 { font-size: 30px; max-width: none; }
       .slim .band p { margin-top: 4px; }
@@ -45,7 +45,7 @@
       .grp h2 { margin-bottom: 10px; }
       em { font-style: normal; }
       .row { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); align-items: flex-start; }
-      .row > button.open { flex: 1; min-height: 24px; }
+      .row > button.open { flex: 1; margin: -12px 0; padding: 12px 0; }
       .row > button.open:hover b { text-decoration: underline; text-underline-offset: 3px; }
       .row b { font-weight: 500; display: block; overflow-wrap: anywhere; }
       .row em { font-style: normal; white-space: nowrap; font-size: 14px; color: var(--dim); line-height: 1.7; }
@@ -57,7 +57,7 @@
 
       /* timeline */
       .tools { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; margin-bottom: 12px !important; color: var(--dim); font-size: 15px; }
-      .tools button { min-height: 36px; text-decoration: underline; text-underline-offset: 3px; }
+      .tools button { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
       .key { display: inline-flex; align-items: center; gap: 7px; }
       .ring { display: inline-block; width: 20px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink); }
       .ring.lit { background: var(--ember); border-color: var(--ember); }
@@ -68,30 +68,30 @@
       .days i { position: absolute; left: 0; width: var(--lab); height: 43px; background: var(--raise); position: sticky; display: block; border-right: 1px solid var(--line); z-index: 1; }
       .shade { position: absolute; top: 44px; bottom: 0; background: var(--sunk); opacity: 0.65; }
       .now { position: absolute; top: 44px; bottom: 0; width: 0; border-left: 1.5px solid var(--ink); z-index: 1; opacity: 0.6; }
-      .lane { position: relative; height: 38px; }
+      .lane { position: relative; height: var(--h); }
       .lane.head { height: 50px; }
       .lane .lab { position: sticky; left: 0; z-index: 3; width: var(--lab); height: 100%; display: flex; align-items: center; padding: 0 10px 0 14px; background: var(--raise); border-right: 1px solid var(--line); font-size: 15px; }
       .lane .lab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .lane.head .lab { font: 500 20px var(--display); align-items: flex-end; padding-bottom: 8px; }
       .lane.kid .lab { padding-left: 28px; }
       .lane:not(.head):hover .lab { background: var(--sunk); }
-      .bar, .ghost { position: absolute; top: 9px; height: 20px; border-radius: 4px; }
+      .bar, .ghost { position: absolute; top: calc(var(--h) / 2 - 10px); height: 20px; border-radius: 4px; }
       .bar { background: var(--bar); z-index: 2; transition: left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s; touch-action: pan-x pan-y; cursor: grab; }
-      .bar.todo { background: var(--bar2); }
+      .bar.todo { background: var(--bar2); box-shadow: inset 0 0 0 1px var(--edge); }
       .bar.waiting { background: repeating-linear-gradient(-45deg, var(--bar2) 0 5px, transparent 5px 9px); box-shadow: inset 0 0 0 1.5px var(--bar2); }
       .bar.done { background: var(--line); cursor: pointer; }
       .bar.doing { cursor: default; }
       .bar.over { background-color: var(--ember); }
       .bar.waiting.over { background: repeating-linear-gradient(-45deg, var(--ember) 0 5px, transparent 5px 9px); box-shadow: inset 0 0 0 1.5px var(--ember); }
-      .bar.zero { width: 18px !important; height: 18px; top: 10px; border-radius: 3px; transform: translateX(-50%) rotate(45deg) scale(0.75); }
-      .bar.group { height: 7px; top: 16px; background: var(--ink); cursor: pointer; }
+      .bar.zero { width: 18px !important; height: 18px; top: calc(var(--h) / 2 - 9px); border-radius: 3px; transform: translateX(-50%) rotate(45deg) scale(0.75); }
+      .bar.group { height: 7px; top: calc(var(--h) / 2 - 3px); background: var(--ink); cursor: pointer; }
       .bar.group.over { background: var(--ember); }
       .bar.held { cursor: grabbing; transition: none; box-shadow: 0 0 0 2px var(--ink); }
       .bar u { position: absolute; right: -6px; top: -6px; bottom: -6px; width: 16px; cursor: ew-resize; }
       .bar s { position: absolute; left: 100%; top: 0; margin-left: 9px; padding: 0 4px; background: var(--raise); text-decoration: none; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--dim); pointer-events: none; }
       .bar.done s { display: none; }
       .ghost { border: 1.5px dashed var(--edge); opacity: 0.7; }
-      .due { position: absolute; top: 14px; width: 22px; height: 10px; margin-left: -11px; border-radius: 50%; border: 1.5px solid var(--ink); z-index: 2; pointer-events: none; }
+      .due { position: absolute; top: calc(var(--h) / 2 - 5px); width: 22px; height: 10px; margin-left: -11px; border-radius: 50%; border: 1.5px solid var(--ink); z-index: 2; pointer-events: none; }
       .due.pass { border-color: var(--hot); }
       .tl svg { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 1; overflow: visible; }
       .tl path { fill: none; stroke: var(--edge); stroke-width: 1.2; opacity: 0.55; }
@@ -116,6 +116,7 @@
       .card span { display: block; font-size: 14px; color: var(--dim); margin-top: 3px; }
 
       /* people */
+      .who b { overflow-wrap: anywhere; }
       .who { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 20px; padding: 18px 0; border-top: 1px solid var(--line); }
       .weeks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
       .wk { font-size: 14px; color: var(--dim); }
@@ -128,16 +129,17 @@
       #sheet { position: fixed; inset: 0 0 0 auto; width: min(470px, 100vw); z-index: 12; background: var(--raise); border-left: 1px solid var(--line); overflow-y: auto; padding: 22px 24px 60px; box-shadow: -18px 0 50px rgb(8 16 20 / 0.16); }
       #sheet .x { float: right; width: 44px; height: 44px; text-align: center; font-size: 22px; margin: -8px -12px 0 8px; }
       #sheet label { display: block; font-size: 14px; color: var(--dim); }
-      #sheet input, #sheet select, #sheet textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: 16px; min-height: 44px; }
+      #sheet input, #sheet select, #sheet textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: 16px; min-height: 44px; }
       #sheet textarea { min-height: 84px; resize: vertical; }
-      #sheet .t { font: 500 27px/1.15 var(--display); border-color: transparent; background: none; padding: 4px 0; min-height: 0; resize: none; field-sizing: content; }
+      #sheet .t { font: 500 27px/1.15 var(--display); border-color: transparent; background: none; padding: 4px 0; min-height: 44px; resize: none; field-sizing: content; }
       #sheet .f { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
       #sheet .wide { grid-column: 1 / -1; }
       #sheet h3 { font-size: 20px; margin: 24px 0 6px; }
       #sheet .say { margin: 14px 0; padding: 12px 14px; background: var(--sunk); border-radius: var(--r); }
       #sheet ul { list-style: none; margin: 0; padding: 0; }
-      #sheet li { padding: 8px 0; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: space-between; overflow-wrap: anywhere; }
-      #sheet li button { text-decoration: underline; text-underline-offset: 3px; }
+      #sheet li { padding: 8px 0; align-items: baseline; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: space-between; overflow-wrap: anywhere; }
+      #sheet li > :last-child:not(:first-child) { flex: none; white-space: nowrap; }
+      #sheet li button { min-height: 44px; min-width: 44px; margin: -8px 0; text-decoration: underline; text-underline-offset: 3px; }
       .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; }
       #ask { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(760px, calc(100vw - 24px)); z-index: 10; border-radius: 12px; }
       #ask form { display: flex; gap: 8px; padding: 9px; align-items: flex-end; }
@@ -152,8 +154,9 @@
       #out .mv { color: #ffb48f; }
       .btn { display: inline-block; border-radius: 8px; padding: 10px 16px; min-height: 44px; margin: 0 8px 10px 0; border: 1px solid var(--seam); }
       .btn.go { background: var(--ember); color: #1c0d05; border-color: var(--ember); font-weight: 600; }
-      #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 13; border-radius: 9px; padding: 11px 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
-      #toast button { flex: none; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+      #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 13; border-radius: 9px; padding: 3px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
+      #toast span { padding: 9px 0; overflow-wrap: anywhere; }
+      #toast button { flex: none; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
       .empty { padding-block: 40px; max-width: 60ch; }
       .static #ask, .static .edit, .static #who { display: none; }
       @media (max-width: 1000px) { .band { background-size: 210px auto; } .band h1 { padding-right: 230px; } }
@@ -161,6 +164,7 @@
         .top, .band, main > * { padding-inline: 16px; }
         nav { padding-inline: 6px; }
         .band { padding-block: 24px 28px; background-size: 104px auto; background-position: right 12px top 10px; }
+        .slim .band { background-size: 104px auto; }
         .band h1 { padding-right: 60px; padding-top: 22px; }
         .cols { grid-template-columns: minmax(0, 1fr); }
         .board { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
@@ -178,7 +182,7 @@
       <div class="band"><h1 id="head">Opening the plan</h1><p id="sub"></p></div>
     </header>
     <main id="main"></main>
-    <aside id="sheet" hidden aria-label="Details"></aside>
+    <aside id="sheet" role="dialog" hidden aria-label="Details"></aside>
     <div id="read" class="nite" hidden role="status"></div>
     <div id="toast" class="nite" hidden role="status"></div>
     <div id="ask" class="nite" hidden>
@@ -192,8 +196,9 @@
         const VIEWS = sent ? { timeline: 'Timeline' } : { today: 'Today', timeline: 'Timeline', board: 'Board', people: 'People' }
         const events = []
         let pending = [], S = H.replay([]), F = new Map(), today = 0, db = null, sample = null, ready = false
-        let view = sent ? 'timeline' : 'today', only = null, open = null, showDone = false, dragging = false, stale = false, talk = null
-        const keep = { get: (k) => { try { return localStorage.getItem('tarry-' + k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem('tarry-' + k, v) } catch {} } }
+        let view = sent ? 'timeline' : 'today', only = null, open = null, showDone = false, dragging = false, stale = false, talk = null, held = false, late = false, back = null, asking = 0
+        const whole = new Set() // lists somebody has asked to see all of
+        const keep = { get: (k) => { try { return localStorage.getItem('tarry-' + k) } catch { return null } }, set: (k, v) => { try { v ? localStorage.setItem('tarry-' + k, v) : localStorage.removeItem('tarry-' + k) } catch {} } }
         let me = keep.get('me') || ''
 
         /* ---- small helpers ---- */
@@ -213,9 +218,13 @@
         const many = (n, w, p) => n + ' ' + (n === 1 ? w : p || w + 's')
         const fmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }), fmtY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
         const nice = (n) => (n === null ? 'no date' : n === today ? 'today' : n === today + 1 ? 'tomorrow' : n === today - 1 ? 'yesterday' : (Math.abs(n - today) > 300 ? fmtY : fmt).format(n * 864e5).replace(/^(\w+), /, '$1 '))
-        const st = H.st, label = H.label, word = (t) => H.word(S, t), who = (t) => { const p = H.person(S, t.f.owner); return p ? label(p) : 'Nobody' }
-        const first = (s) => s.split(' ')[0]
-        const tied = (t, d) => label(S.get(d)) + (t.f['gap:' + d] ? ' ' + H.gapShort(t.f['gap:' + d]) : '') // what it waits for, with the gap if there is one
+        const st = H.st, label = (x) => { const s = H.label(x); return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(s) ? '\u2068' + s + '\u2069' : s }, // a name written right to left doesn't turn the sentence around it
+          word = (t) => H.word(S, t), who = (t) => { const p = H.person(S, t.f.owner); return p ? label(p) : 'Nobody' }
+        const first = (s) => s.split(' ')[0] + (s[0] === '\u2068' && s.includes(' ') ? '\u2069' : '')
+        const short = (x) => { const s = label(x), n = [...s]; return n.length > 60 ? n.slice(0, 57).join('').trim() + '\u2026' + (s[0] === '\u2068' ? '\u2069' : '') : s } // for a sentence; the whole name is on the task
+        const path = (ids) => { const n = ids.map((i) => short(S.get(i))); return (n.length > 6 ? [...n.slice(0, 2), many(n.length - 4, 'more task'), ...n.slice(-2)] : n).join(', then ') }
+        const upper = (s) => s[0].toUpperCase() + s.slice(1)
+        const tied = (t, d) => short(S.get(d)) + (t.f['gap:' + d] ? ' ' + H.gapShort(t.f['gap:' + d]) : '') // what it waits for, with the gap if there is one
         const proj = (t) => { const p = S.get(t.f.project); return p && !p.f.deleted ? p : null }
         const shown = (t) => !only || t.f.project === only
         const writer = () => (H.person(S, me) ? label(S.get(me)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page' : 'page')
@@ -235,12 +244,29 @@
           if (only && (!S.get(only) || S.get(only).f.deleted)) only = null
         }
         function toast(text, act, fn, stay) {
-          const t = $('toast')
+          const t = $('toast'), away = () => {
+            if (t.matches(':hover') || t.contains(document.activeElement)) { toast.t = setTimeout(away, 2000); return }
+            t.hidden = true
+            unsaved()
+          }
+          t.hidden = false // first, or a screen reader doesn't hear what is put in it
           fill(t, el('span', {}, text), act ? el('button', { onclick: () => { t.hidden = true; fn() } }, act) : '')
-          t.hidden = false
           clearTimeout(toast.t)
-          if (stay) t.firstChild.after(el('button', { onclick: () => (t.hidden = true) }, 'Dismiss'))
-          else toast.t = setTimeout(() => (t.hidden = true), 8000)
+          if (stay) t.firstChild.after(el('button', { onclick: () => { t.hidden = true; if (stay !== true) stay() } }, stay === true ? 'Dismiss' : 'Discard'))
+          else toast.t = setTimeout(away, 8000)
+        }
+        /* Drawing again replaces everything. This remembers what the keyboard was on, and goes back to it or to what took its place. */
+        const sig = (e) => { const l = e.closest('label'); return e.tagName + ' ' + (e.getAttribute('aria-label') || (l ? l.firstChild : e).textContent) }
+        function spot(root) {
+          const a = document.activeElement, all = (e) => [...root.querySelectorAll(e)]
+          if (!root.contains(a) || a === root || a === document.body) return () => {}
+          const what = a.tagName + (a.classList[0] ? '.' + a.classList[0] : ''), n = all(what).indexOf(a), same = sig(a), nth = all(what).filter((e) => sig(e) === same).indexOf(a), sel = a.type === 'textarea' || a.type === 'text' ? [a.selectionStart, a.selectionEnd] : null
+          return () => {
+            const now = all(what), e = now.filter((x) => sig(x) === same)[nth] || now.find((x) => sig(x) === same) || now[Math.min(n, now.length - 1)]
+            if (!e) return
+            e.focus({ preventScroll: true })
+            if (sel) e.setSelectionRange(...sel)
+          }
         }
 
         /* ---- saving ---- */
@@ -255,25 +281,44 @@
             }
           }
         }
+        let line = Promise.resolve(), failed = [] // failed: changes that couldn't be saved, kept until they are or somebody lets them go
         async function store(c, said) {
           pending.push(c.events)
           rebuild()
           draw()
+          const turn = line, slow = setTimeout(() => toast('Still saving. Keep this page open.', null, null, true), 6000)
+          let next
+          line = new Promise((r) => (next = r)) // one at a time: a new task is there before its name is changed
           try {
+            await turn
+            const hurt = failed.find((x) => x.c.events.some((e) => c.events.some((v) => v.id === e.id)))
+            if (hurt) throw hurt.e
             await send(() => db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) }))
             learn(c.events)
             pending = pending.filter((p) => p !== c.events)
-            if (said) toast(said, 'Undo', () => { let u; try { u = H.undo(events, c.tx, writer()) } catch (e) { return toast(e.message) } if (u.events.length) store(u, 'Put back') })
+            clearTimeout(slow)
+            if (!said) $('toast').hidden = true
+            else toast(said, 'Undo', () => { let u; try { u = H.undo(events, c.tx, writer()) } catch (e) { return toast(e.message) } if (u.events.length) store(u, 'Put back') })
             tidy()
           } catch (e) {
             pending = pending.filter((p) => p !== c.events)
             rebuild()
             draw()
-            const x = why(e), again = () => { const t = H.stamp([...events, ...pending.flat()], c.events); store({ tx: c.tx, events: c.events.map((v) => ({ ...v, t })) }, said) } // what was typed isn't lost
-            if (/permission|denied|forbidden|invalid_argument/i.test(x)) toast('Not saved: you can look at this plan but not change it. Its owner can make you a Contributor.', null, null, true)
-            else if (/quota/i.test(x)) toast('Not saved: this page has no room left. Ask Claude to tidy the plan, then try again.', 'Try again', again, true)
-            else toast('Not saved. Check your connection.', 'Try again', again, true)
-          }
+            clearTimeout(slow)
+            if (/permission|denied|forbidden|invalid_argument/i.test(why(e))) toast('Not saved: you can look at this plan but not change it. Its owner can make you a Contributor.', null, null, true)
+            else { failed.push({ c, said, e }); unsaved() }
+          } finally { next() }
+        }
+        function unsaved() {
+          if (!failed.length) return
+          const n = failed.length, x = n > 1 ? n + ' changes are not saved' : 'Not saved'
+          toast(failed.some((f) => /quota/i.test(why(f.e))) ? x + ': this page has no room left. Ask Claude to tidy the plan, then try again.' : x + '. Check your connection.', 'Try again', again, () => (failed = []))
+        }
+        function again() { // what was typed isn't lost
+          const xs = failed
+          failed = []
+          for (const { c, said } of xs) { const t = H.stamp([...events, ...pending.flat()], c.events); store({ tx: c.tx, events: c.events.map((v) => ({ ...v, t })) }, xs.length > 1 ? null : said) }
+          if (xs.length > 1) line.then(() => failed.length || toast('All ' + xs.length + ' changes saved'))
         }
 
         /* Entries never change once written, so what has been seen stays, whatever order the collections arrive in. */
@@ -315,7 +360,7 @@
         function moves(S1, F1) {
           const r = H.ripple(S, F, S1, F1), out = []
           for (const p of r.ends) {
-            const n = label(S1.get(p.id))
+            const n = short(S1.get(p.id))
             if (p.due !== null && p.to > p.due) out.push(n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise')
             else if (p.due !== null) out.push(n + ' still makes ' + nice(p.due) + ', ' + (p.spare > 0 ? 'with ' + many(p.spare, 'working day') + ' to spare' : 'with nothing to spare'))
             else out.push(n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from))
@@ -340,57 +385,68 @@
 
         /* ---- drawing ---- */
         function draw() {
-          if (dragging || (document.activeElement && $('sheet').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { stale = true; if (dragging) return }
-          else stale = false
+          if (held) { late = true; return } // under a finger or a mouse button, what is pressed has to stay
+          late = false
+          stale = dragging || inUse(document.activeElement)
+          if (dragging) return
           document.body.classList.toggle('static', !canEdit())
           document.body.classList.toggle('slim', view !== 'today')
           const plan = S.get('plan')
           $('name').textContent = plan ? label(plan) : 'Tarry'
           document.title = plan ? label(plan) : 'Tarry'
           const ps = H.live(S, 'person')
-          $('who').replaceChildren(el('option', { value: '' }, ps.length ? 'Everyone' : ''), ...ps.map((p) => el('option', { value: p.id }, label(p))))
+          const here = spot(document.body)
+          if (document.activeElement !== $('who')) $('who').replaceChildren(el('option', { value: '' }, ps.length ? 'Everyone' : ''), ...ps.map((p) => el('option', { value: p.id }, label(p))))
           $('who').value = H.person(S, me) ? me : ''
           $('who').hidden = !ps.length
           $('nav').replaceChildren(...Object.entries(VIEWS).map(([k, v]) => el('button', { 'aria-current': k === view ? 'page' : null, onclick: () => go(k) }, v)))
           $('nav').hidden = sent
           $('ask').hidden = !canEdit()
           headline()
-          const m = $('main'), side = (m.querySelector('.board') || {}).scrollLeft, tl = m.querySelector('.tl'), at = tl ? [tl.scrollLeft, tl.scrollTop] : null, y = scrollY
+          const m = $('main'), tl = m.querySelector('.tl, .board'), at = tl ? [tl.className, tl.scrollLeft, tl.scrollTop] : null, y = scrollY
           m.replaceChildren(...(H.live(S, 'task').length ? [...(sent ? [] : [projects()]), ...{ today: todayView, timeline, board, people }[view]()] : [empty()]))
-          const t2 = m.querySelector('.tl')
-          if (t2) { t2.scrollLeft = at ? at[0] : t2.dataset.at; t2.scrollTop = at ? at[1] : 0 }
-          if (side && m.querySelector('.board')) m.querySelector('.board').scrollLeft = side
+          const t2 = m.querySelector('.tl, .board')
+          if (t2) { const same = at && at[0] === t2.className; t2.scrollLeft = same ? at[1] : t2.dataset.at || 0; t2.scrollTop = same ? at[2] : 0 }
           scrollTo(0, y)
+          if (!$('sheet').contains(document.activeElement)) here()
           if (open && !stale) sheet(open)
         }
-        function go(v) { view = VIEWS[v] ? v : sent ? 'timeline' : 'today'; try { history.replaceState(null, '', '#' + view) } catch {} draw(); scrollTo(0, 0) }
+        /* A field somebody is typing in, or has open, is left alone. */
+        const inUse = (a) => !!a && $('sheet').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && (a.value !== a.was || a.tagName === 'SELECT' || a.type === 'date' || a.validity.badInput)
+        /* The back button goes to the view before, and closes a task on a phone. A closed task's place in the history is used again. */
+        function mark(state) { try { const h = history.state; history[h && h.spent ? 'replaceState' : 'pushState'](state, '', '#' + view) } catch {} }
+        function go(v) { const to = VIEWS[v] ? v : sent ? 'timeline' : 'today'; if (to !== view) { view = to; mark(open ? { sheet: open } : null) } draw(); scrollTo(0, 0) }
 
         function headline() {
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') === 'active' && (!only || p.id === only))
           const all = ps.map((p) => ({ p, end: H.projectEnd(S, F, p.id), due: H.num(p.f.due), spare: H.spare(S, F, p) })).filter((x) => x.end[0] !== null)
           const late = all.filter((x) => x.due !== null && x.end[0] > x.due).sort((a, b) => b.end[0] - b.due - (a.end[0] - a.due))
           let h = 'Everything lands when promised', s = ''
-          if (!all.length) h = H.live(S, 'task').length ? 'Nothing open has a date yet' : 'An empty plan'
+          if (!all.length) {
+            const T = H.live(S, 'task').filter(shown), left = T.filter((t) => st(t) !== 'done'), ends = left.filter((t) => F.get(t.id).dated).map((t) => F.get(t.id).f)
+            h = !T.length ? (only ? 'Nothing in this project yet' : 'An empty plan') : !left.length ? 'Everything here is done' : ends.length ? many(left.length, 'open task') + ', the last lands ' + nice(Math.max(...ends)) : 'Nothing open has a date yet'
+            if (left.length === 1 && ends.length) h = short(left[0]) + ' lands ' + nice(ends[0])
+          }
           else if (late.length) {
             const x = late[0], c = H.chain(F, x.end[1])
-            h = late.length > 1 ? many(late.length, 'project') + ' will miss their promise' : label(x.p) + ' lands ' + many(x.end[0] - x.due, 'day') + ' late'
-            s = (late.length > 1 ? label(x.p) + ', by ' + many(x.end[0] - x.due, 'day') + ', rests on ' : 'It rests on ') + c.map((i) => label(S.get(i))).join(', then ') + '.'
+            h = late.length > 1 ? many(late.length, 'project') + ' will miss their promise' : short(x.p) + ' lands ' + many(x.end[0] - x.due, 'day') + ' late'
+            s = (late.length > 1 ? short(x.p) + ', by ' + many(x.end[0] - x.due, 'day') + ', rests on ' : 'It rests on ') + path(c) + '.'
           } else {
             const x = all.filter((x) => x.spare !== null).sort((a, b) => a.spare - b.spare)[0]
-            if (x) s = sent ? 'Promised for ' + nice(x.due) + '. As of ' + fmt.format(today * 864e5) + '.' : 'Tightest: ' + label(x.p) + ', promised ' + nice(x.due) + ', ' + (x.spare > 0 ? 'with ' + many(x.spare, 'working day') + ' to spare.' : 'with nothing to spare.')
-            else h = all.length === 1 ? label(all[0].p) + ' lands ' + nice(all[0].end[0]) : 'Nothing here has been promised a date'
+            if (x) s = sent ? 'Promised for ' + nice(x.due) + '. As of ' + fmt.format(today * 864e5) + '.' : 'Tightest: ' + short(x.p) + ', promised ' + nice(x.due) + ', ' + (x.spare > 0 ? 'with ' + many(x.spare, 'working day') + ' to spare.' : 'with nothing to spare.')
+            else h = all.length === 1 ? short(all[0].p) + ' lands ' + nice(all[0].end[0]) : 'Nothing here has been promised a date'
           }
           const ring = H.circle(S)
-          if (ring.length) s = ring.slice(0, 3).map((i) => label(S.get(i))).join(' and ') + ' wait for each other, so the dates can\'t be trusted. Open one and remove what it waits for.'
+          if (ring.length) s = ring.slice(0, 3).map((i) => short(S.get(i))).join(' and ') + ' wait for each other, so the dates can\'t be trusted. Open one and remove what it waits for.'
           $('head').textContent = h
-          $('sub').textContent = s
+          $('sub').textContent = s.replace(/\u2026\.$/, '\u2026')
         }
         function projects() {
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') !== 'done')
           return el('div', { class: 'projects' }, ps.length > 1 ? el('button', { 'aria-pressed': String(!only), onclick: () => { only = null; draw() } }, 'All projects', el('span', {}, many(H.live(S, 'task').filter((t) => st(t) !== 'done').length, 'open task'))) : '',
             ps.map((p) => {
               const [end] = H.projectEnd(S, F, p.id), due = H.num(p.f.due), ts = H.tasksOf(S, p.id), late = end !== null && due !== null && end > due
-              return el('button', { 'aria-pressed': String(only === p.id), onclick: () => { only = only === p.id ? null : p.id; draw() } }, label(p),
+              return el('button', { 'aria-pressed': String(only === p.id), onclick: () => { only = only === p.id ? null : p.id; draw() } }, short(p),
                 el('span', { class: late ? 'late' : null }, (p.f.status === 'paused' ? 'Paused. ' : '') + ts.filter((t) => st(t) === 'done').length + ' of ' + ts.length + ' done' + (end !== null ? ', lands ' + nice(end) : '')))
             }), canEdit() ? el('button', { class: 'add', onclick: addTask }, 'Add a task') : '')
         }
@@ -402,7 +458,7 @@
           const had = new Set(S.keys())
           if (!act([{ do: 'task', set }], 'New task added')) return
           const t = H.live(S, 'task').find((x) => !had.has(x.id))
-          if (t) { sheet(t.id, true); const f = $('sheet').querySelector('.t'); f.focus(); f.select() }
+          if (t) { draw(); sheet(t.id, true); const f = $('sheet').querySelector('.t'); f.focus(); f.select() }
         }
         function empty() {
           return el('div', { class: 'empty' }, el('h2', {}, ready ? 'Nothing is planned yet' : 'One moment'), el('p', { class: 'dim' }, !ready ? 'Fetching the plan.' : canEdit() ? 'Say what you are working on in the box below: the pieces, who does each, how long they take and what waits for what.' : 'Ask Claude to put a plan here.'), ready && canEdit() ? el('button', { class: 'link', onclick: addTask }, 'Or add a task by hand') : '')
@@ -420,8 +476,8 @@
         function group(title, ts, note, max = 8) {
           if (!ts.length) return ''
           const box = el('section', { class: 'grp' }, el('h2', {}, title, el('span', {}, String(ts.length))))
-          const list = (n) => { box.querySelectorAll('.row,.more').forEach((x) => x.remove()); box.append(...ts.slice(0, n).map((t) => row(t, note && note(t)))); if (ts.length > n) box.append(el('button', { class: 'more', onclick: () => list(1e9) }, 'Show ' + (ts.length - n) + ' more')) }
-          list(max)
+          const list = (n) => { box.querySelectorAll('.row,.more').forEach((x) => x.remove()); box.append(...ts.slice(0, n).map((t) => row(t, note && note(t)))); if (ts.length > n) box.append(el('button', { class: 'more', onclick: () => { whole.add(title); list(1e9); box.querySelectorAll('.open')[n].focus() } }, 'Show ' + (ts.length - n) + ' more')) }
+          list(whole.has(title) ? 1e9 : max)
           return box
         }
         function todayView() {
@@ -429,24 +485,25 @@
           const behind = (t) => (b.down.get(t.id) ? many(b.down.get(t.id), 'task') + ' behind it' : '')
           const on = (t) => word(t) && !t.f.waiting_on ? (t.f.until ? 'until ' + nice(H.num(t.f.until)) : '') : 'on ' + (t.f.waiting_on || 'something not written down') + (t.f.until ? ', until ' + nice(H.num(t.f.until)) : '')
           const after = (t) => { const d = (t.f.after || []).map((i) => S.get(i)).find((x) => x && !x.f.deleted && (st(x) !== 'done' || F.get(t.id).at === x.id)); return d ? 'after ' + tied(t, d.id) : '' }
-          const L = [group('Do now', f('now'), behind), group('Late, but not ready to start', f('late'), after)], R = [group('Waiting on someone', f('waiting'), on), group('Next 7 days', f('soon'), after), group('Nobody\'s job yet', f('nobody')), group('No news for a week', f('quiet'))]
+          const L = [group('Do now', f('now'), behind), group('Late, but not ready to start', f('late'), after)], R = [group('Waiting on someone', f('waiting'), on), group('Next 7 days', f('soon'), after), group('Nobody\'s job yet', f('nobody')), group('No news for a week', f('quiet')), group('No size or date yet', f('loose').filter((t) => me || H.person(S, t.f.owner)))]
           if (![...L, ...R].some(Boolean)) return [el('div', { class: 'empty' }, el('h2', {}, 'Nothing needs you today'), el('p', { class: 'dim' }, 'The timeline shows what is coming.'))]
           return [el('div', { class: 'cols' }, el('div', {}, L.some(Boolean) ? L : el('p', { class: 'dim' }, 'Nothing is ready to start today.')), el('div', {}, R))]
         }
 
         /* ---- timeline ---- */
         function timeline() {
-          const wide = innerWidth > 760, LAB = wide ? 236 : 132, shownT = H.live(S, 'task').filter((t) => shown(t) && F.get(t.id).dated && (showDone || st(t) !== 'done'))
+          const wide = innerWidth > 760, LAB = wide ? 236 : 132, touch = matchMedia('(pointer: coarse)').matches, LH = touch || !wide ? 44 : 38, shownT = H.live(S, 'task').filter((t) => shown(t) && F.get(t.id).dated && (showDone || st(t) !== 'done'))
           const undated = H.live(S, 'task').filter((t) => shown(t) && !F.get(t.id).dated).length
           const tools = el('div', { class: 'tools' }, el('span', { class: 'key' }, el('i', { class: 'ring' }), 'promised'), el('span', { class: 'key' }, el('i', { class: 'ring lit' }), 'late'), el('button', { onclick: () => { showDone = !showDone; draw() } }, showDone ? 'Hide finished' : 'Show finished'),
-            undated ? el('span', {}, many(undated, 'task has', 'tasks have') + ' no date or size, so not shown') : '', wide && !sent ? el('span', {}, V ? 'Drag a bar to see what it would move. Nothing is saved.' : 'Drag a bar, or its right end, to see what moves') : '')
-          if (!shownT.length) return [tools, el('p', { class: 'dim' }, 'Nothing open has a date yet. Give a task a size, a date or something it waits for.')]
+            undated ? el('span', {}, many(undated, 'task has', 'tasks have') + ' no date or size, so not shown') : '', wide && !sent ? el('span', {}, touch ? 'Open a task to change its dates' : V ? 'Drag a bar to see what it would move. Nothing is saved.' : 'Drag a bar, or its right end, to see what moves') : '')
+          if (!shownT.length) return [tools, el('p', { class: 'dim' }, undated ? 'Nothing open has a date yet. Give a task a size, a date or something it waits for.' : 'Nothing is open here. Show finished to see what was done.')]
           let a = today - 3, z = today + 21
           for (const t of shownT) { const r = F.get(t.id); a = Math.min(a, Math.max(r.s, today - 60)); z = Math.max(z, Math.min(r.f, today + 400), Math.min(H.num(t.f.due) || 0, today + 400)) }
           a -= 2 + ((a - 2 + 3) % 7); z += 7
           const W = wide ? Math.max(13, Math.min(28, Math.floor((Math.min(innerWidth, 1280) - 50 - LAB) / (z - a + 1)))) : 20 // the whole plan at once, if it can be read
           const x = (d) => LAB + (Math.min(Math.max(d, a), z) - a) * W, box = el('div', { class: 'tlin', style: { width: x(z) + W + 'px' } }), cal = H.calendar(S)
           box.style.setProperty('--lab', LAB + 'px')
+          box.style.setProperty('--h', LH + 'px')
           const days = el('div', { class: 'days' }, el('i', {}))
           for (let d = a; d <= z; d++) {
             if ((d + 3) % 7 === 0) days.append(el('span', { style: { left: x(d) + 'px' } }, fmt.format(d * 864e5).replace(/^\w+, /, '')))
@@ -461,14 +518,14 @@
             const can = wide && !sent && !grp && st(t) !== 'done'
             if (can && !zero) bar.append(el('u', {}))
             if (!zero) bar.append(el('s', {}, sent ? '' : st(t) === 'waiting' ? (word(t) && !t.f.waiting_on ? word(t) : 'waiting on ' + (t.f.waiting_on || '?')) : H.person(S, t.f.owner) ? first(who(t)) : ''))
-            l.append(el('button', { class: 'lab', title: label(t), onclick: () => { if (!sent) sheet(t.id, true) } }, el('span', {}, label(t))), bar)
+            l.append(el('button', { class: 'lab', title: label(t), 'aria-label': label(t) + ', ' + when(t).textContent, onclick: () => { if (!sent) sheet(t.id, true) } }, el('span', {}, label(t))), bar)
             const due = H.num(t.f.due)
             const ring = due !== null && st(t) !== 'done' ? el('div', { class: 'due', style: { left: x(due) + W - (zero ? W / 2 : 0) + 'px' } }) : null
             if (ring) l.append(ring)
             bar.addEventListener('pointerdown', (e) => hold(e, t, bar, can))
             bars.set(t.id, { bar, zero, grp, l, ring })
-            rowY.set(t.id, y + 19)
-            y += 38
+            rowY.set(t.id, y + LH / 2)
+            y += LH
             box.append(l)
           }
           const inOrder = (ts) => ts.sort((p, q) => F.get(p.id).s - F.get(q.id).s || F.get(p.id).f - F.get(q.id).f || p.pos - q.pos)
@@ -504,7 +561,7 @@
               if (!p || !q || d === t.id) continue
               const y1 = rowY.get(d), y2 = rowY.get(t.id), x1 = p.at[head ? 1 : 0] - (head && p.zero ? 8 : 0), x2 = q.at[1] - (q.zero ? 8 : 0), path = mark('path'), m = Math.max(x1 + 7, x2 - 9), up = y2 < y1 ? -1 : 1
               if (g) says.set(t.id, [...(says.get(t.id) || []), H.gapShort(g)])
-              path.setAttribute('d', head ? `M${x1} ${y1}H${Math.min(x1, x2) - 9}V${y2}H${x2}` : x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - 19 * up}H${x2 - 7}V${y2}H${x2}`)
+              path.setAttribute('d', head ? `M${x1} ${y1}H${Math.min(x1, x2) - 9}V${y2}H${x2}` : x2 - x1 >= 12 ? `M${x1} ${y1}H${m}V${y2}H${x2}` : `M${x1} ${y1}H${x1 + 7}V${y2 - (LH / 2) * up}H${x2 - 7}V${y2}H${x2}`)
               if (hot.has(d + ' ' + t.id)) path.setAttribute('class', 'hot')
             }
             for (const [i, xs] of says) { // the gap, once, in the empty space before the bar it holds back
@@ -517,14 +574,20 @@
           function hold(e, t, bar, can) {
             if (e.button) return
             if (e.pointerType === 'mouse') { e.preventDefault(); getSelection().removeAllRanges() } // else the browser starts a drag of its own
-            const size = e.target.tagName === 'U', x0 = e.clientX, r = F.get(t.id), who = t.f.owner
-            let dd = 0, steps = null, moved = false, held = false
+            const size = e.target.tagName === 'U', x0 = e.clientX, r = F.get(t.id), who = t.f.owner, tl = box.parentNode, sl = tl.scrollLeft
+            let last = e, pull = 0, dd = 0, steps = null, moved = false, held = false
             const can2 = can && e.pointerType === 'mouse' && (size || st(t) !== 'doing')
+            const nudge = () => { // held at the edge, the timeline moves along
+              const q = tl.getBoundingClientRect(), way = last.clientX > q.right - 30 && last.clientX > x0 ? 1 : last.clientX < q.left + LAB + 30 && last.clientX < x0 ? -1 : 0
+              if (way && held) tl.scrollLeft += way * 6
+            }
+            const slid = () => { if (held) move(last) }
             const move = (ev) => {
               if (!can2) return
+              last = ev
               if (!moved && Math.abs(ev.clientX - x0) < 4) return
-              if (!held) { held = moved = dragging = true; document.body.classList.add('drag'); bar.classList.add('held'); try { bar.setPointerCapture(e.pointerId) } catch {} }
-              const n = Math.round((ev.clientX - x0) / W)
+              if (!held) { held = moved = dragging = true; document.body.classList.add('drag'); bar.classList.add('held'); pull = setInterval(nudge, 16); tl.addEventListener('scroll', slid); try { bar.setPointerCapture(e.pointerId) } catch {} }
+              const n = Math.round((ev.clientX - x0 + tl.scrollLeft - sl) / W)
               if (n === dd && steps !== null) return
               dd = n
               const cal = H.calendar(S), set = {}
@@ -544,9 +607,9 @@
               $('read').hidden = false
             }
             const end = (ev) => {
-              removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc)
+              removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); removeEventListener('keydown', esc); clearInterval(pull); tl.removeEventListener('scroll', slid)
               bar.classList.remove('held'); $('read').hidden = true; dragging = false; document.body.classList.remove('drag')
-              if (!moved) { if (ev.type === 'pointerup') sheet(t.id, true); return }
+              if (!moved) { if (ev.type === 'pointerup' && !sent) sheet(t.id, true); return }
               if (ev.type === 'pointerup' && steps && steps.length && canEdit()) act(steps, label(t) + ' moved')
               else place(F)
               if (stale) draw()
@@ -562,7 +625,8 @@
         /* ---- board and people ---- */
         function board() {
           const T = H.live(S, 'task').filter((t) => shown(t) && (!me || !H.person(S, me) || t.f.owner === me)), all = H.stages(S)
-          return [el('div', { class: 'board' + (all.length > 4 ? ' many' : '') }, all.map(({ id, name, kind: s }) => {
+          const mine = me && H.person(S, me)
+          return [mine ? el('p', { class: 'dim', style: { margin: '0 auto 12px' } }, 'Only what ' + label(mine) + ' does. Choose Everyone at the top to see it all.') : '', el('div', { class: 'board' + (all.length > 4 ? ' many' : '') }, all.map(({ id, name, kind: s }) => {
             const ts = T.filter((t) => H.stage(S, t).id === id).sort((p, q) => (s === 'done' ? F.get(q.id).f - F.get(p.id).f : F.get(p.id).f - F.get(q.id).f) || p.pos - q.pos), max = s === 'done' ? 12 : 60
             const box = el('section', { class: 'stack', 'aria-label': name, 'data-to': id, title: id === s ? null : 'The forecast counts this as ' + all.find((x) => x.id === s).name.toLowerCase(), ondragover: (e) => { e.preventDefault(); box.classList.add('over') }, ondragleave: () => box.classList.remove('over'),
               ondrop: (e) => { e.preventDefault(); box.classList.remove('over'); drop(e.dataTransfer.getData('text/plain'), id) } },
@@ -631,7 +695,7 @@
         }
         function people() {
           const L = H.loads(S, F, today, 6), top = Math.max(6, ...[...L.values()].flat().map((w) => Math.max(w.work, w.room))), r1 = (n) => String(Math.round(n * 10) / 10)
-          if (!L.size) return [el('p', { class: 'dim' }, 'Nobody is in this plan yet.')]
+          if (!L.size) return [el('p', { class: 'dim' }, 'Nobody is in this plan yet.' + (canEdit() ? ' Say who works on it in the box below, and what each of them does.' : ''))]
           return [el('p', { class: 'dim', style: { margin: '0 auto 8px' } }, 'Days of work each week against the days that person is there. The dashed line is what fits. A task with no size counts as one day.'),
             el('div', {}, [...L].map(([i, ws]) => { const p = S.get(i), over = ws.find((w) => w.work > w.room + 0.5); return el('section', { class: 'who' }, el('div', {}, el('b', { style: { fontWeight: 550 } }, label(p)), el('div', { class: over ? 'late' : 'dim', style: { fontSize: '14px' } }, over ? r1(over.work - over.room) + ' days too much, ' + (over.week <= today ? 'this week' : 'week of ' + fmt.format(over.week * 864e5).replace(/^\w+, /, '')) : p.f.role || 'fits')),
               el('div', { class: 'weeks' }, ws.map((w) => el('div', { class: 'wk', title: w.tasks.map((t) => label(S.get(t))).join('\n') }, el('div', {}, el('i', { class: w.work > w.room + 0.5 ? 'x' : null, style: { height: (w.work / top) * 100 + '%' } }), el('u', { style: { bottom: (w.room / top) * 100 + '%' } })), r1(w.work) + ' of ' + w.room, el('br'), fmt.format(w.week * 864e5).replace(/^\w+, /, ''))))) }))]
@@ -641,12 +705,13 @@
         function sheet(i, fresh) {
           const t = S.get(i), box = $('sheet')
           if (!t || t.f.deleted) { open = null; box.hidden = true; return }
-          const was = open === i && !box.hidden ? box.scrollTop : 0
+          const was = open === i && !box.hidden ? box.scrollTop : 0, here = fresh ? null : spot(box)
+          if (box.hidden) { back = spot(document.body); if (!history.state || history.state.sheet !== i) mark({ sheet: i }) } else if (open !== i) try { history.replaceState({ sheet: i }, '', '#' + view) } catch {}
           open = i
           const f = t.f, r = F.get(i), ed = canEdit(), set = (k, v) => act([{ do: 'set', ref: i, set: { [k]: v } }])
           const fld = (name, input, wide) => el('label', { class: wide ? 'wide' : null }, name, input)
-          const inp = (k, type, extra) => el('input', { type, value: f[k] === undefined ? '' : String(f[k]), disabled: !ed, ...extra, onchange: (e) => { const v = e.target.value; e.target.blur(); set(k, v === '' ? null : type === 'number' ? Number(v) : v) } })
-          const sel = (k, opts) => { const e = el('select', { disabled: !ed, onchange: (ev) => { const v = ev.target.value; ev.target.blur(); set(k, v || null) } }, opts.map(([v, n]) => el('option', { value: v }, n))); e.value = k === 'status' ? H.stage(S, t).id : f[k] || ''; return e }
+          const inp = (k, type, extra) => field(el('input', { type, value: f[k] === undefined ? '' : String(f[k]), disabled: !ed, ...extra }), (v) => { const n = v === '' ? null : type === 'number' ? Number(v) : v; if (type === 'number' && (n < 0 || n > 2000)) toast('Use a number of days from 0 to 2000.'); else if (type === 'date' && v && H.num(v) === null) toast('That date is too far away to plan for.'); else set(k, n) })
+          const sel = (k, opts) => { const e = el('select', { disabled: !ed }, opts.map(([v, n]) => el('option', { value: v }, n))); e.value = k === 'status' ? H.stage(S, t).id : f[k] || ''; return field(e, (v) => set(k, v || null)) }
           const link = (j) => el('button', { onclick: () => sheet(j, true) }, label(S.get(j)))
           const ok = (j) => S.get(j) && !S.get(j).f.deleted && S.get(j).k === 'task'
           const chain = r.dated && st(t) !== 'done' ? H.chain(F, i).filter((j) => j !== i) : []
@@ -670,28 +735,61 @@
             li.append(form)
             n.focus(); n.select()
           }
-          const add = el('select', { onchange: (e) => { const v = e.target.value; e.target.blur(); if (v) set('after', [...waitsFor(), v]) } }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).slice(0, 400).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : ''))))
-          const title = el('textarea', { class: 't', rows: 1, disabled: !ed, 'aria-label': 'Title', onchange: (e) => { const v = e.target.value.trim(); e.target.blur(); if (v) set('title', v); else e.target.value = label(t) } })
-          title.value = label(t)
+          const add = field(el('select', { 'aria-label': 'Add something it waits for' }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : '')))), (v) => v && set('after', [...waitsFor(), v]))
+          const title = field(el('textarea', { class: 't', rows: 1, dir: 'auto', disabled: !ed, 'aria-label': 'Title', value: H.label(t) }), (v) => v.trim() && set('title', v.trim().replace(/\s*\n\s*/g, ' ')))
+          const draft = keep.get('note-' + i), note = field(el('textarea', { placeholder: 'Write a note', 'aria-label': 'Write a note', value: draft || '', oninput: (e) => keep.set('note-' + i, e.target.value) }), (v) => { keep.set('note-' + i, ''); if (v.trim()) act([{ do: 'note', on: i, text: v.trim() }], 'Noted') })
+          note.was = ''
+          box.setAttribute('aria-label', label(t))
           fill(box, el('button', { class: 'x', 'aria-label': 'Close', onclick: shut }, '\u00d7'), title, el('div', { class: 'dim' }, [proj(t) ? label(proj(t)) : 'No project', f.section].filter(Boolean).join(', ')),
-            st(t) !== 'done' && r.dated ? el('div', { class: 'say' }, el('span', { class: r.late ? 'late' : null }, (r.s === r.f || st(t) === 'doing' ? 'Lands ' + nice(r.f) : nice(r.s) + ' to ' + nice(r.f)) + (r.late ? ', promised ' + nice(H.num(f.due)) : '')), chain.length ? el('div', { class: 'dim', style: { marginTop: '4px' } }, 'Rests on ' + chain.map((j) => label(S.get(j))).join(', then ')) : '') : '',
+            st(t) !== 'done' && r.dated ? el('div', { class: 'say' }, el('span', { class: r.late ? 'late' : null }, (r.s === r.f || st(t) === 'doing' ? 'Lands ' + nice(r.f) : upper(nice(r.s)) + ' to ' + nice(r.f)) + (r.late ? ', promised ' + nice(H.num(f.due)) : '')), chain.length ? el('div', { class: 'dim', style: { marginTop: '4px' } }, 'Rests on ' + path(chain)) : '') : '',
             el('div', { class: 'f' }, fld('Status', sel('status', H.stages(S).map((s) => [s.id, s.name]))), fld('Owner', sel('owner', [['', 'Nobody'], ...H.live(S, 'person').map((p) => [p.id, label(p)])])),
               fld('Promised', inp('due', 'date')), t.f.lead ? fld('Takes, in calendar days', inp('lead', 'number', { min: 1, step: 1 })) : st(t) === 'doing' ? fld('Days of work left', inp('left', 'number', { min: 0.25, step: 'any' })) : fld('Size, in days', inp('days', 'number', { min: 0, step: 'any' })),
               st(t) === 'waiting' ? [fld('Waiting on', inp('waiting_on', 'text')), fld('Expected', inp('until', 'date'))] : fld('Not before', inp('start', 'date')), fld('Priority', sel('prio', [['', 'Normal'], ['high', 'High'], ['low', 'Low']]))),
             (f.after || []).some(ok) || ed ? el('h3', {}, 'Waits for') : '', el('ul', {}, (f.after || []).filter(ok).map((j) => el('li', {}, el('span', { style: { flex: '1 1 0', minWidth: 0 } }, link(j), f['gap:' + j] ? el('small', { class: 'dim', style: { display: 'block' } }, 'can start ' + H.gapSays(f['gap:' + j], 'it')) : ''), el('span', { style: { whiteSpace: 'nowrap' } }, when(S.get(j)), ed ? el('button', { 'aria-label': 'Gap after ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: (e) => { const li = e.currentTarget.closest('li'); if (li.querySelector('form')) li.querySelector('form').remove(); else gap(li, j) } }, 'gap') : '', ed ? el('button', { 'aria-label': 'Stop waiting for ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: () => set('after', waitsFor().filter((x) => x.split(' ')[0] !== j)) }, 'remove') : '')))), ed ? add : '',
             holds.length ? [el('h3', {}, 'Holds up'), el('ul', {}, holds.map((x) => el('li', {}, link(x.id), when(x))))] : '', parts.length ? [el('h3', {}, 'Parts'), el('ul', {}, parts.map((x) => el('li', {}, link(x.id), when(x))))] : '',
-            el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || first(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
-            ed ? el('textarea', { placeholder: 'Write a note', 'aria-label': 'Write a note', onchange: (e) => { const v = e.target.value.trim(); e.target.blur(); if (v) act([{ do: 'note', on: i, text: v }], 'Noted') } }) : '',
+            el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { dir: 'auto', style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || first(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
+            ed ? [note, el('button', { class: 'link', style: { display: 'block' } }, 'Add note')] : '', // leaving the field is what saves it
             Object.keys(f).filter((k) => k.startsWith('x:')).map((k) => el('p', { class: 'dim' }, k.slice(2) + ': ' + f[k])),
             ed ? el('button', { class: 'link dim', style: { marginTop: '22px' }, onclick: () => { shut(); act([{ do: 'delete', ref: i }], 'Deleted: ' + label(t)) } }, 'Delete this task') : '')
           box.hidden = false
           box.scrollTop = was
+          cover()
           if (fresh) box.querySelector('.x').focus()
+          else here()
         }
-        function shut() { open = null; $('sheet').hidden = true }
+        const cover = () => { for (const e of [document.querySelector('header'), $('main'), $('ask')]) e.inert = !!open && innerWidth <= 480 } // on a phone a task fills the screen
+        function shut() {
+          open = null
+          $('sheet').hidden = true
+          cover()
+          try { if (history.state && history.state.sheet) history.replaceState({ spent: true }, '', '#' + view) } catch {}
+          if (back) back()
+          back = null
+        }
+        /* Saved when it is left, when Enter is pressed, or when something is picked with the mouse. Browsers also say "changed" halfway through typing a date,
+           when it is a real day in the year 2, and at every arrow key in a list. */
+        function field(e, save) {
+          let typed = false
+          e.was = e.value
+          const done = () => {
+            typed = false
+            const bad = e.validity.badInput
+            if (e.value === e.was && !bad) return
+            held = late = true // whatever the focus moves to has to be there still
+            if (bad) toast(e.type === 'date' ? 'That date isn\'t complete, so nothing changed.' : 'That isn\'t a number, so nothing changed.')
+            else { e.was = e.value; save(e.value) }
+            setTimeout(() => { if (!press) { held = false; const a = document.activeElement; draw(); if (stale && keys && open && a.value === a.was && !a.validity.badInput) { stale = false; sheet(open) } } }, 0)
+          }
+          e.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.isComposing && !(e.tagName === 'TEXTAREA' && !e.classList.contains('t') && !ev.ctrlKey && !ev.metaKey)) { if (e.tagName === 'TEXTAREA') ev.preventDefault(); setTimeout(done, 0) } else if (ev.key !== 'Tab') typed = true })
+          e.addEventListener('pointerdown', () => (typed = false))
+          e.addEventListener('change', () => { if (!typed) { done(); e.blur() } })
+          e.addEventListener('blur', done)
+          return e
+        }
 
         /* ---- the box: say what changed ---- */
         function context(q) {
+          const label = H.label
           const words = q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [], T = H.live(S, 'task'), hit = (t) => words.filter((w) => (label(t) + ' ' + who(t) + ' ' + (proj(t) ? label(proj(t)) : '')).toLowerCase().includes(w)).length
           const pick = T.map((t) => [hit(t) * 3 + (st(t) === 'done' ? 0 : 2) + (t.f.owner === me ? 1 : 0), t]).sort((a, b) => b[0] - a[0] || a[1].pos - b[1].pos).slice(0, 220).map((x) => x[1])
           const line = (t) => { const r = F.get(t.id), f = t.f; return { id: t.id, title: label(t), project: f.project, status: word(t) || st(t), owner: f.owner, promised: f.due, days: f.days, lead: f.lead, left: f.left, not_before: f.start, forecast: r.dated ? H.iso(r.f) : undefined, late: r.late || undefined, after: f.after && H.linksOf(t), part_of: f.parent, waiting_on: f.waiting_on, notes: f.notes && f.notes.slice(0, 160) } }
@@ -719,40 +817,70 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
           return (S.has(e.id) ? '' : 'New ' + e.k + ': ') + label(x) + (bits.length ? ', ' + bits.join(', ') : '')
         }
         async function submit(q) {
-          const out = $('out'), text = (s) => fill(out, el('p', {}, s)), close = () => { out.hidden = true; talk = null }
+          const out = $('out'), mine = ++asking, text = (s) => fill(out, el('p', {}, s)), close = () => { out.hidden = true; talk = null; $('say').focus({ preventScroll: true }) }
           out.hidden = false
           if (!sample) { text('Claude isn\'t available on this page for you. You can still change any task by opening it.'); return }
-          text('Reading the plan')
+          const stop = el('button', { class: 'btn', onclick: () => { asking++; $('go').disabled = false; close() } }, 'Stop')
+          fill(out, el('p', {}, 'Reading the plan'), stop)
+          const slow = setTimeout(() => (out.firstChild.textContent = 'Still working on it. Your words stay in the box if you stop.'), 15000)
           $('go').disabled = true
           const msgs = [...(talk || []), { role: 'user', content: (talk ? '' : RULES + '\n\nPLAN\n' + JSON.stringify(context(q)) + '\n\n') + 'THEY SAY\n' + q }]
-          try {
-            const a = await sample.json(msgs), steps = Array.isArray(a && a.steps) ? a.steps : []
+          const heard = () => { // only now: until there is an answer that can be used, the words stay where they are
             talk = [...msgs, { role: 'assistant', content: JSON.stringify(a) }].slice(-8)
             if (talk[0].role !== 'user' || !String(talk[0].content).startsWith('You keep')) talk = null
-            $('say').value = ''
-            const said = String((a && a.say) || '')
+            if ($('say').value.trim() === q) { $('say').value = ''; keep.set('say', '') }
+          }
+          let a
+          try {
+            a = await sample.json(msgs)
+            if (mine !== asking) return
+            if (!a || typeof a !== 'object' || (typeof a.say !== 'string' && !Array.isArray(a.steps))) throw new Error('not an answer')
+            const steps = Array.isArray(a.steps) ? a.steps : [], said = typeof a.say === 'string' ? a.say : ''
+            if (!steps.length) heard()
             if (!steps.length) { fill(out, el('p', {}, said || 'I didn\'t find anything to change in that.'), el('button', { class: 'btn', onclick: close }, 'Close')); return }
             const c = H.change([...events, ...pending.flat()], steps, writer(), today, 'said on the page'), m = moves(c.S, H.forecast(c.S, today)), other = m.moved.filter((x) => !c.events.some((e) => e.id === x.id))
+            heard()
             if (!c.events.length) { fill(out, el('p', {}, said || 'The plan already says that.'), el('button', { class: 'btn', onclick: close }, 'Close')); return }
             fill(out, el('p', {}, said), el('ul', {}, c.events.slice(0, 30).map((e) => el('li', {}, describe(e, c.S))), c.events.length > 30 ? el('li', {}, 'and ' + (c.events.length - 30) + ' more') : ''),
               ...m.lines.map((l) => el('p', { class: / after its promise$/.test(l) ? 'mv' : null }, l)), other.length ? el('p', { style: { color: 'var(--mist)' } }, 'Also moves: ' + other.slice(0, 6).map((x) => label(S.get(x.id)) + ' to ' + nice(x.to)).join(', ') + (other.length > 6 ? ' and ' + (other.length - 6) + ' more' : '')) : '',
               el('button', { class: 'btn go', onclick: () => { close(); if (act(steps, 'Saved', 'said on the page') === false) toast('The plan changed meanwhile. Say it again.') } }, 'Save'), el('button', { class: 'btn', onclick: close }, 'Leave it'))
           } catch (e) {
+            if (mine !== asking) return
             if (e && e.code === 'not_granted') sample = null
-            text(e instanceof H.Stop ? 'That can\'t be done as asked: ' + e.message : e && e.code === 'rate_limited' ? 'Claude is busy. Try again in a minute.' : e && e.code === 'not_granted' ? 'Claude isn\'t allowed on this page. You can still change any task by opening it.' : 'That didn\'t work. Your words are still in the box.')
-          } finally { $('go').disabled = false }
+            text(e instanceof H.Stop ? 'That can\'t be done as asked: ' + e.message + '. Nothing was saved, and your words are still in the box.' : e && e.code === 'rate_limited' ? 'Claude is busy. Try again in a minute. Your words are still in the box.' : e && e.code === 'not_granted' ? 'Claude isn\'t allowed on this page. You can still change any task by opening it.' : 'That didn\'t work. Your words are still in the box.')
+          } finally { clearTimeout(slow); if (mine === asking) $('go').disabled = false }
         }
 
         /* ---- start ---- */
         $('who').addEventListener('change', (e) => { me = e.target.value; keep.set('me', me); draw() })
         $('form').addEventListener('submit', (e) => { e.preventDefault(); const q = $('say').value.trim(); if (q && !$('go').disabled) submit(q) })
         $('say').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('form').requestSubmit() } })
+        $('say').addEventListener('input', () => keep.set('say', $('say').value)) // a reload doesn't lose it
+        $('say').value = keep.get('say') || ''
+        let press = false, keys = false
+        const free = () => { press = held = false; if (late) draw() }
+        addEventListener('pointerdown', () => { press = held = true; keys = false; clearTimeout(free.t); free.t = setTimeout(free, 1500) }, true) // a list the browser opens never says when it is let go
+        for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => setTimeout(free, 0), true)
+        addEventListener('click', (e) => {
+          press = held = false // what is clicked draws at once
+          if (e.detail > 1 && e.target.closest && e.target.closest('button')) { e.preventDefault(); e.stopPropagation() } // the second click of a double click lands on whatever moved there
+        }, true)
+        addEventListener('keydown', (e) => { keys = true; if (e.repeat && e.key === 'Enter' && document.activeElement.tagName === 'BUTTON') e.preventDefault() }, true)
+        addEventListener('beforeunload', (e) => { if (pending.length || failed.length) e.preventDefault() })
+        addEventListener('online', again)
+        addEventListener('popstate', (e) => {
+          const i = e.state && e.state.sheet
+          if ($('sheet').contains(document.activeElement)) document.activeElement.blur()
+          if (i && ready && !sent && S.get(i)) { if (open !== i) sheet(i, true) } else if (open) shut()
+        })
         $('sheet').addEventListener('focusout', () => setTimeout(() => { if (stale && !$('sheet').contains(document.activeElement)) draw() }, 0))
         addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !dragging) { document.activeElement.blur(); shut() } })
         addEventListener('hashchange', () => go(location.hash.slice(1)))
         let width = innerWidth
-        addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; draw() } })
-        setInterval(() => { if (ready && localDay() !== today) { rebuild(); draw() } }, 60000)
+        addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; draw(); cover() } })
+        const newDay = () => { if (ready && localDay() !== today) { rebuild(); draw() } }
+        setInterval(newDay, 60000)
+        document.addEventListener('visibilitychange', newDay)
         if (VIEWS[location.hash.slice(1)]) view = location.hash.slice(1)
 
         const fail = (h, s) => { if (ready) return; $('head').textContent = h; $('sub').textContent = s; $('main').replaceChildren() }
@@ -783,10 +911,12 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
             clearTimeout(slow)
             if (ready && !fresh && !pending.length) return
             ready = true
-            const have = new Set(events.map((e) => e.tx))
+            const have = new Set(events.map((e) => e.tx)), opened = !take.drawn && history.state && history.state.sheet
             pending = pending.filter((p) => !have.has(p[0].tx))
             rebuild()
+            take.drawn = true
             draw()
+            if (opened) sheet(opened) // the task that was open before a reload
           }
           const bad = (e) => {
             clearTimeout(slow)
