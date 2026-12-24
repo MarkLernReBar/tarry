@@ -106,7 +106,7 @@ def _pull(m, root, files, slug):
     if new and not fresh:
         P = m.Plan(root)
         for e in new[:30]:
-            print("  %s %s: %s, %s" % (e["t"][:10], e["w"], m.label(P.S[e["id"]]), ", ".join("%s=%s" % (f, P.shown(f, v)) for f, v in e["f"].items())))
+            print("  %s %s: %s, %s" % (e["t"][:10], e["w"], m.label(P.S[e["id"]]), ", ".join("%s=%s" % (P.field(f), P.shown(f, v)) for f, v in e["f"].items())))
 
 
 def _push(m, root):

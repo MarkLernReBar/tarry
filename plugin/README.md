@@ -65,6 +65,7 @@ A plan is a folder of text you own, or a private live page in your Claude accoun
 - **No notifications of its own.** A scheduled brief in Claude can do that job, or a connector for your chat tool.
 - **No per-person permissions.** Everyone who can use the plan sees all of it.
 - **Four statuses**: to do, doing, waiting, done. An import keeps your own as text.
+- **A link says when a task may start**: after another ends or starts, with days between or an overlap. It can't say that two must finish together.
 - **It doesn't move work around by itself** when someone has too much. It shows you, and tries what you suggest.
 - **A forecast is as good as its sizes.** A task without one counts as a day, and it says how many do.
 - **The live page needs** a Claude plan and app that can publish artifacts with a database, and teammates who can open them.

@@ -29,6 +29,9 @@ def py(x):
             "next": [T.next_date(*n) for n in x.get("next", [])]}
 
 
+GAPS = ["+1d", "+2d", "+7d", "+2c", "+10c", "-1d", "-3d", "-2c", "start", "start+1d", "start+5d", "start+3c", "start-2d", "+0d"]
+
+
 def story(R):
     """A plan nobody would write by hand: loops, junk values, deletions, people away, clocks out of order."""
     today = T.num("2027-01-04") + R.randrange(400)
@@ -51,6 +54,9 @@ def story(R):
                      "left_at": day(-9, 1), "after": R.sample(tasks, R.randrange(1, min(4, len(tasks) + 1))), "parent": R.choice(tasks), "prio": R.choice(["high", "low"]), "until": day(), "begun": day(-30, 3), "done_at": day(-30, 1)}.items():
             if R.random() < .3:
                 f[k] = v if R.random() < .93 else R.choice([None, 7, "", [], "2027-02-30", True, {"a": 1}, -1, "todo ", [1], 1e9])
+        for d in (f["after"] if isinstance(f.get("after"), list) else []) + R.sample(tasks, 1):  # gaps with their links, and gaps for links that aren't there
+            if R.random() < .4:
+                f["gap:%s" % d] = R.choice(GAPS) if R.random() < .93 else R.choice([None, 7, "", "+2", "2d", "start 5d", "+2d\n", "+1234d", ["+2d"]])
         if R.random() < .06:
             f["deleted"] = R.choice([True, False])
         put("task", R.choice(tasks), f)
