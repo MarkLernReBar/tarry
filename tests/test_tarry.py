@@ -641,5 +641,65 @@ class Layouts(Base):
             self.no("import", p)
 
 
+class SmallThings(Base):
+    """What a new customer tripped over in five weeks of use."""
+
+    def dates(self, k):
+        P = T.Plan(self.d, today=DAY)
+        F = T.forecast(P.S, P.today)
+        return {t["f"]["title"]: t["f"].get("due") if k == "due" else F[t["id"]][k] for t in T.live(P.S, "task")}
+
+    def test_two_more_days(self):
+        self.ok("task", "Oak counter", "days=6")
+        self.assertIn("days goes from 6 to 8", self.ok("set", "Oak counter", "days+=2"))
+        self.ok("set", "Oak counter", "status=doing", "left=3")
+        self.assertIn("left goes from 3 to 5", self.ok("set", "Oak counter", "days+=2"))
+        self.assertIn("left goes from 5 to 4", self.ok("set", "Oak counter", "left-=1"))
+        self.assertIn("days=2", self.no("set", "Oak counter", "days-=30"))
+        self.ok("task", "No size")
+        self.assertIn("days=5", self.no("set", "No size", "days+=1"))
+
+    def test_both_promises_in_one_batch(self):
+        self.ok("project", "Bakery", "due=2027-03-12")
+        self.ok("task", "Opening", "project=Bakery", "days=0", "due=2027-03-12")
+        steps = [{"do": "set", "ref": "Opening", "set": {"due": "+=2w"}}, {"do": "set", "ref": "Bakery", "set": {"due+": "2w"}}]
+        self.assertNotIn("still promised", self.ok("batch", stdin=json.dumps(steps)))
+        self.assertIn("Bakery itself is still promised for Fri Mar 26", self.ok("set", "Opening", "due+=1w"))
+
+    def test_move_leaves_the_council_and_the_calendar(self):
+        self.ok("project", "Bakery", "due=2027-03-12")
+        self.ok("task", "Form", "project=Bakery", "days=1")
+        self.ok("done", "Form")
+        self.ok("task", "Council", "project=Bakery", "lead=42", "after=Form")
+        self.ok("task", "Permit", "project=Bakery", "lead=42", "status=waiting", "begun=2027-01-04")
+        self.ok("task", "Site check", "project=Bakery", "every=weekly", "due=2027-01-11")
+        self.ok("task", "Paint", "project=Bakery", "days=5")
+        before = self.dates("f")
+        out = self.ok("move", "Bakery", "+2w", "--promises")
+        self.assertIn("comes back by the calendar: Site check", out)
+        self.assertIn("under way", out)
+        after = self.dates("f")
+        for x in ("Council", "Permit", "Site check"):
+            self.assertEqual(before[x], after[x], x)
+        self.assertGreater(after["Paint"], before["Paint"])
+
+    def test_a_person_who_hands_over_still_owns_the_project(self):
+        self.ok("project", "Bakery", "owner=Rob")
+        self.ok("task", "Drawings", "project=Bakery", "owner=Rob")
+        self.assertIn("Rob still owns the project itself: Bakery", self.ok("move", "Rob", "owner=Femi"))
+
+    def test_a_job_sheet_in_day_and_month(self):
+        p = os.path.join(self.tmp.name, "jobs.csv")
+        with open(p, "w") as f:
+            f.write("What,Who,How long,Where its at,When\nTile,Rob,3 days,nearly,08/01/2027\nCook,Ann,2 weeks,not yet,12/03/2027\n")
+        out = self.ok("import", p, "--dry-run")
+        self.assertIn("'How long' as days", out)
+        self.assertIn("not used for the plan: Where its at", out)
+        self.assertIn("--dates day/month", out)
+        self.assertNotIn("were read as", self.ok("import", p, "--dates", "day/month").replace("read as days", ""))
+        due = self.dates("due")
+        self.assertEqual(due, {"Tile": "2027-01-08", "Cook": "2027-03-12"})
+
+
 if __name__ == "__main__":
     unittest.main()

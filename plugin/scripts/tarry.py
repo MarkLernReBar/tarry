@@ -866,6 +866,8 @@ def append(path, events):
 
 
 class Plan:
+    outrun = ()  # tasks promised in this change for later than their project is
+
     def __init__(self, root, who=None, today=None):
         self.root, self.new, self.notes = root, [], []
         if not os.path.isdir(os.path.join(root, "log")):
@@ -988,7 +990,7 @@ class Plan:
             if len(hit) == 1:
                 return hit[0]
             if hit:
-                raise Stop("'%s' could be: %s%s. Use the id." % (ref, "; ".join("%s [%s]" % (y, x["id"]) for x, y in zip(hit, self.apart(hit[:8]))), "; and %d more" % (len(hit) - 8) if len(hit) > 8 else ""))
+                raise Stop("'%s' could be: %s%s. Use the id, or the name with its project in brackets." % (ref, "; ".join("%s [%s]" % (y, x["id"]) for x, y in zip(hit, self.apart(hit[:8]))), "; and %d more" % (len(hit) - 8) if len(hit) > 8 else ""))
         near = difflib.get_close_matches(k, [fold(label(x)) for x in pool], 3, 0.5)
         raise Stop("Nothing here is called '%s'.%s" % (ref, " Close: %s" % "; ".join(near) if near else ""))
 
@@ -1333,6 +1335,11 @@ class Plan:
     def fields(self, kind, given, old, i=None):
         """Turn what was asked into fields, with what follows from them."""
         out, given, crew = {}, dict(given), None
+        for f, v in list(given.items()):  # {"due": "+=2w"} is {"due+": "2w"}
+            m = re.match(r"^\s*([+-])=\s*(.+)", v, re.S) if isinstance(v, str) and f[-1:] not in ("+", "-") and f[:2] != "x:" and f not in ("title", "name", "notes", "text") else None
+            if m:
+                del given[f]
+                given[f + m[1]] = m[2]
         for f in given:
             twice = [g for g in given if g != f and g.rstrip("+-") == f.rstrip("+-") and FIELDS[kind].get(f.rstrip("+-")) in ("ids", "ranges", "days")]
             if twice:
@@ -1372,6 +1379,19 @@ class Plan:
                     raise Stop("There is no %s to move yet. Write the day: %s=2027-01-15" % (f[:-1], f[:-1]))
                 out[f[:-1]] = iso(self.shift(v, 1 if f[-1] == "+" else -1)(num(old[f[:-1]])))
                 self.notes.append("%s moves from %s to %s" % (f[:-1], nice(num(old[f[:-1]]), self.today), nice(num(out[f[:-1]]), self.today)))
+            elif f[-1:] in ("+", "-") and FIELDS[kind].get(f[:-1]) == "n" and v not in (None, ""):
+                by = (self.value(kind, f[:-1], v) or 0) * (1 if f[-1] == "+" else -1)
+                for k in (f[:-1], "left") if f[:-1] == "days" else (f[:-1],):  # a bigger job has more of it left
+                    if old.get(k) is None and k == f[:-1]:
+                        raise Stop("There is no %s to add to yet. Write what it is: %s=5" % (k, k))
+                    if old.get(k) is not None:
+                        n = round(old[k] + by, 3)
+                        if n < 0 or n == 0 and k != "left":
+                            raise Stop("That would leave %s=%g. Write what it is now: %s=2" % (k, n, k))
+                        if n > 2000:
+                            raise Stop("%g days is more than this can plan" % n)
+                        out[k] = int(n) if n == int(n) else n
+                        self.notes.append("%s goes from %g to %g" % (k, old[k], n))
             elif kind == "task" and f == "status" and isinstance(v, str) and v:
                 s = self.stage(v)
                 out["status"], out["word"] = s["kind"], s["id"] if s["id"] not in STATUS else None
@@ -1509,7 +1529,7 @@ class Plan:
                         self.put("person", j, {"deleted": None}, src)
             home = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
             if home and f.get("due") and (num(home["f"].get("due")) or num(f["due"])) < num(f["due"]) and st(self.S[i]) != "done":
-                self.notes.append("note: %s itself is still promised for %s. If that promise moved too, set it on the project" % (label(home), nice(num(home["f"]["due"]), self.today)))
+                self.outrun = [*self.outrun, i]
             if x["k"] == "task" and self.S[i]["f"].get("lead") and f.get("status") == "doing" and "left" not in self.S[i]["f"] and not given.get("begun"):
                 self.notes.append("note: '%s' is counted from %s. If it began another day: set \"%s\" begun=<that day>" % (label(self.S[i]), nice(num(self.S[i]["f"].get("begun")), self.today), label(self.S[i])))
             if x["k"] == "task" and f.get("status") == "done" and st(x) != "done":
@@ -1674,6 +1694,17 @@ def tell_ripple(P, F0, F1, limit=8):
     return out
 
 
+def outrun(P):
+    """Tasks promised in this change for later than their project is, once the whole change is in."""
+    out = {}
+    for i in P.outrun:
+        t = P.S[i]["f"]
+        home = P.S.get(t.get("project"))
+        if home and t.get("due") and home["f"].get("due") and t["due"] > home["f"]["due"]:
+            out[home["id"]] = "note: %s itself is still promised for %s. If that promise moved too, set it on the project" % (label(home), nice(num(home["f"]["due"]), P.today))
+    return list(out.values())
+
+
 def early(P):
     """Tasks ticked off in this change while something they wait for is open: the wrong one may have been meant."""
     out = []
@@ -1733,7 +1764,7 @@ def commit(P, a):
                 print("  " + e)
         elif x["k"] != "person" or "new person: " + label(x) not in P.notes:
             print("%s: %s  (%s)" % (x["k"], label(x), i))
-    for n in P.notes + early(P):
+    for n in P.notes + outrun(P) + early(P):
         print(n)
     for t in live(P.S, "task") if len(touched) <= 60 else ():
         for s in missing(P, F1, t) if "with" in t["f"] else ():
@@ -2079,7 +2110,7 @@ def cmd_load(P, a):
     if spare_work:
         print("NOBODY'S YET: %s of work in %s, not counted above: %s" % (many(round(sum(F[t["id"]]["eff"] for t in spare_work), 1), "day"), many(len(spare_work), "task"), "; ".join(label(t) for t in spare_work[:8])))
     tell_later(P, later, "in no week above")
-    print("Days of work / days there, by week starting. ! is half a day or more too much. A task with no size counts as 1 day.")
+    print("Days of work / days there, by week starting. ! is more than half a day too much. A task with no size counts as 1 day.")
     for i, ws in L.items():
         for w in ws:
             if w["work"] > w["room"] + .5:
@@ -2448,11 +2479,17 @@ def cmd_move(P, a):
             P.notes.append("left alone, as %s by %s or without a date: %s" % ("it starts" if len(early) == 1 else "they start", nice(day), names(early)))
     if not ts:
         raise Stop("Nothing open there to move.%s" % (" " + P.notes[-1][0].upper() + P.notes[-1][1:] if P.notes else ""))
+    again = [t for t in ts if by and t["f"].get("every") and not (x and x["id"] == t["id"])]  # every week goes on being every week
+    if again:
+        ts = [t for t in ts if t not in again]
+        P.notes.append("left alone, as %s back by the calendar: %s. To move one too, name it: move \"%s\" %s --promises" % ("it comes" if len(again) == 1 else "they come", names(again), label(again[0]), by[0]))
+        if not ts:
+            raise Stop("Nothing moves. " + P.notes[-1][0].upper() + P.notes[-1][1:])
     ids, change = {t["id"] for t in ts}, {t["id"]: dict(given) for t in ts}
     if by:
         to, back = P.shift(by[0]), by[0].strip()[0] == "-"
         still = [t for t in ts if not a.promises and "start" not in t["f"] and F[t["id"]]["why"] == "due"]
-        going = [t for t in ts if st(t) == "doing" or st(t) == "waiting" and t["f"].get("lead") and {"begun", "until"} & set(t["f"])]  # or somebody outside has it
+        going = [t for t in ts if st(t) == "doing" or st(t) == "waiting" and t["f"].get("lead") and {"begun", "until"} & set(t["f"]) or t["f"].get("lead") and F[t["id"]]["why"] == "dep" and st(P.S[F[t["id"]]["by"]]) == "done"]  # or somebody outside has it
         fixed = {t["id"] for t in still + going}
         moves = lambda i: i in ids and i not in fixed
         for t in ts:
@@ -2476,6 +2513,10 @@ def cmd_move(P, a):
             P.notes.append("%s at the promised date, and stay%s there: %s. --promises moves promised dates too" % (many(len(still), "task sits", "tasks sit"), "s" if len(still) == 1 else "", names(still)))
         if going:
             P.notes.append("under way, so the work goes on as it is: " + names(going))
+    if x and x["k"] == "person" and given.get("owner"):
+        led = [p for p in live(P.S, "project") if p["f"].get("owner") == x["id"]]
+        if led:
+            P.notes.append("%s still owns the project%s itself: %s" % (label(x), "s" * (len(led) > 1), "; ".join(label(p) for p in led[:8])))
     count = {k: sum(k in c for c in change.values()) for k in ("start", "due")}
     for i, c in change.items():
         for part in ([c] if c.get("start", "") <= c.get("due", "9") else [{k: c[k]} for k in c]) if c else ():  # one that starts after it is due may stay that way
@@ -2896,6 +2937,7 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("--project", help="put everything in this project")
     p.add_argument("--map", action="append", help='"Column name=field"')
+    p.add_argument("--dates", choices=["day/month", "month/day"], help="how the file writes a date such as 3/4")
     p.add_argument("--statuses", action="store_true", help="keep the file's own statuses as yours")
     p.add_argument("--kind", action="append", help='"With client=waiting": what one of its statuses means')
     p = cmd("cloud", "keep this folder and the live page in step")

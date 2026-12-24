@@ -36,7 +36,7 @@ GUESS = [(k, re.compile(x)) for k, x in (  # a header with other words around it
     ("key", r"^(?!client|customer|parent|epic|order|company)(?:\w+ )?(?:id|ref)$|^(?:task|item|issue|bug|ticket|activity|defect|story|card) (?:#|no|number|code|key|ref)$"), ("start", r"^(?!.*actual).*\b(?:start|begin|starts)\b"), ("done_at", r"\bactual (?:end|finish)|\bcomplet(?:ed|ion) (?:date|on)\b|^date (?:completed|finished|closed)"),
     ("due", r"^(?!.*\b(?:found|reported|created|opened|logged|raised|received|meeting|chang\w*|modified|updated|order|invoice|birth|last|actual|sent|added|approved|days|signed|hired|paid|complet\w*|closed)\b).*\b(?:due|deadline|finish|end|date|needed by|when|by when|eta)\b"),
     ("percent", r"%|\b(?:pct|percent)\b"), ("owner", r"\b(?:owner|assigned|assignee|responsible|accountable|responsable)\b"), ("status", r"\b(?:status|progress)\b"), ("prio", r"\b(?:priority|prio)\b"),
-    ("days", r"\b(?:duration|effort|estimated?)\b(?!.*\b(?:cost|points?|budget|price|life|value|date)\b)"), ("after", r"\b(?:depend\w*|predecessors?|prerequisites?)\b"), ("section", r"\b(?:phase|section|objective|workstream)\b"), ("notes", r"\b(?:notes?|comments?|remarks)\b"))]
+    ("days", r"\b(?:how long|time needed|duration|effort|estimated?)\b(?!.*\b(?:cost|points?|budget|price|life|value|date)\b)"), ("after", r"\b(?:depend\w*|predecessors?|prerequisites?)\b"), ("section", r"\b(?:phase|section|objective|workstream)\b"), ("notes", r"\b(?:notes?|comments?|remarks)\b"))]
 HOURS = re.compile(r"^(?:est\w*\.?|effort|planned|size|time|remaining)?[ (]*(?:hrs?|hours)\.?\)?$|^(?:est\w*\.?|effort|size|time)\b.*\b(?:hrs?|hours)\b")
 ABROAD_FIND = {h: k for k, hs in ABROAD_HEADS.items() for h in hs.split(",")}
 FIND = dict(ABROAD_FIND, **{h: k for k, hs in HEADS.items() for h in hs.split(",")})
@@ -983,7 +983,9 @@ def deals(m, P, a, d):
         name, account = text(x.get("name"), 200), text(x.get("account"), 90)
         amount = x.get("amount") if isinstance(x.get("amount"), (int, float)) and not isinstance(x.get("amount"), bool) and abs(x["amount"]) < 1e15 else None
         safe = lambda s: no_money(s, amount, text(x.get("currency"), 9).upper())
-        return name, safe(name if not account or m.fold(account) in m.fold(name) else "%s (%s)" % (name, account))[:300], safe, amount
+        short = " ".join(re.sub(r"[-–:,/]?\s*\(sum\)", " ", safe(name)).split())  # a price in a deal's name has no place in the project's
+        short = short if re.search(r"\w", short) else safe(name)
+        return name, (short if not account or m.fold(account) in m.fold(name) else "%s (%s)" % (short, safe(account)))[:300], safe, amount
 
     def projects_of(x):
         """The projects of this deal: by its link, or the sender's own id. Without either, by its name and account."""
@@ -1305,7 +1307,8 @@ def run(m, P, a):
     foreign = any(plain(m, h) in ABROAD_FIND and plain(m, h) not in HEADS_FOUND for r in rows[:1] for h in (r.get("_h") or {}).values())
     dots = any("." in x[0] for x in slashed)
     dmy = len(first) > len(second) or not second and (wrong[1] < wrong[0] or not wrong[1] and (foreign or dots or any(int(x[1]) > 12 for x in short)))
-    unsure = slashed and not first and not second and not foreign and not dots
+    dmy = a.dates == "day/month" if a.dates else dmy
+    unsure = not a.dates and slashed and not first and not second and not foreign and not dots
     ends = [(r, day(r.get("done_at"), dmy)) for r in rows if day(r.get("done_at"), dmy)]
     ahead = [r for r, d in ends if d > m.iso(P.today + 1)]
     if len(ahead) * 5 > len(ends):  # days still to come: this column says when it should be finished
@@ -1631,6 +1634,9 @@ def run(m, P, a):
         if r.get("notes"):
             f["notes"] = m.CONTROL.sub("", str(r["notes"]))[:20000]
         tell["cut"] += ["%s of '%s'" % (h, r["title"][:60]) for h, v, n in [("the name", r["title"], 2000), ("the notes", r.get("notes"), 20000)] + [(k[2:], v, 5000) for k, v in r.items() if k[:2] == "x:"] if len(str(v or "")) > n]
+        if not r.get("_own"):
+            told = {x.partition("=")[2].strip() for x in a.map or ()}
+            tell["text"] += [k[2:].rstrip(" +") for k, v in r.items() if k[:2] == "x:" and v and k not in told and k[2:].rstrip(" +") not in tell["text"]]
         for k, v in r.items():  # what our own export has a column for
             if k[:1] == "=":
                 try:
@@ -1726,6 +1732,8 @@ def run(m, P, a):
         print("  %s from an earlier copy of this file, not in it now, left as they are: %s" % (m.many(len(lost), "task"), shown(sorted(m.label(P.S[i]) for i in lost))))
     for k in dict.fromkeys(tell["title"]):
         print("  no column is called a name, so the task names came from '%s'. If that's wrong: undo, then --map \"Its header=title\"" % (k if k.startswith("column ") else m.fold(k)))
+    if kind not in ("Asana", "monday.com", "Trello") and tell["text"]:
+        print("  kept as text beside the task, not used for the plan: %s. If one holds something a plan needs: undo, then --map \"Its header=days\" (or start, due, owner, status, after)" % shown(tell["text"]))
     if tell["read"]:
         print("  read %s. If that's wrong: undo, then --map \"Its header=x:Its header\" keeps one as text" % ", ".join("'%s' as %s" % (" ".join(h.split()), "its number" if k == "key" else k) for h, k in dict.fromkeys(tell["read"])))
     for k, say in (("wall", "one column per status was read as a board: %s"), ("set_in", "set in from the left, so read as parts of the task above: %s. If that's wrong: undo, and take the indents out in the file"), ("guessed", "several tasks have the name of the one these belong to, so each went under the nearest one above it. Check them, or import one file per project: %s"), ("several", "tasks in several projects there. Here a task has one, so each came in once, with the others as text: %s"), ("headings", "rows read as headings, not as tasks: %s"), ("lone", "rows with only a name, brought in as tasks: %s"), ("down", "blank cells under '%s' were read as the one above"), ("bare", "a column with no header is kept as text: %s"),
@@ -1744,7 +1752,7 @@ def run(m, P, a):
     if tell["archived"]:
         print("  %s archived there, left out: %s" % (m.many(len(tell["archived"]), "task"), shown(tell["archived"])))
     if tell["year"]:
-        print("  dates without a year were read as the nearest one: " + shown("%s as %s" % x for x in tell["year"]))
+        print("  dates without a year were read as the nearest one: " + shown("%s as %s" % x for x in tell["year"]) + ("" if a.dates or not any(re.match(r"\d{1,2}/\d{1,2}$", str(x[0]).strip()) for x in tell["year"]) else ". If the file writes the %s first: undo, then --dates %s" % (("month", "month/day") if dmy else ("day", "day/month"))))
     if tell["number"]:
         print("  Excel day numbers were read as dates: " + shown("%s as %s" % x for x in tell["number"]))
     if tell["time"]:
@@ -1769,8 +1777,8 @@ def run(m, P, a):
     if odd and kind != "Trello":
         print("  statuses I didn't recognise, kept as text and counted as to do: " + ", ".join(odd[:12]))
     if unsure:
-        print("  dates like %s were read as %s. If that's wrong, undo this and save the export with another date format." % (slashed[0][0], "day/month, because the other way work would end before it starts" if dmy else "month/day"))
-    if first and second:
+        print("  dates like %s were read as %s. If that's wrong, undo this and import again with --dates %s" % (slashed[0][0], "day/month, because the other way work would end before it starts" if dmy else "month/day", "month/day" if dmy else "day/month"))
+    if first and second and not a.dates:
         print("  both 13/1 and 1/13 are in this file. Dates that can be read two ways were taken as %s: check them" % ("day/month" if dmy else "month/day"))
     if bad:
         print("  %s to look at:" % m.many(len(bad), "thing"))
