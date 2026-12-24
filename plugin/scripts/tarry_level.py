@@ -23,7 +23,7 @@ class Desk:
         self.T = {t["id"]: t for t in T.live(S, "task")}
         self.after, self.kids, self.gaps = T.waits(S)
         self.cal, self.days, self.rooms, self.near = T.Calendar(S), {}, {}, {}
-        self.back = {}
+        self.back, self.wanted = {}, {d for t in self.T.values() for d in t["f"].get("after") or ()}
         for i, xs in self.after.items():
             for d in xs:
                 self.back.setdefault(d, []).append(i)
@@ -114,19 +114,21 @@ class Desk:
             heads = [d for d in f.get("after") or () if d in edge and T.gap_of(f.get("gap:" + d, ""))[0]]
             if heads:  # it follows the first day of these, so give it a stand-in for that day
                 f = dict({k: v for k, v in f.items() if k[:4] != "gap:" or k[4:] not in heads}, after=[d + "^" if d in heads else d for d in f["after"]], **{"gap:" + d + "^": f["gap:" + d] for d in heads})
-                xs.update({d + "^": {"id": d + "^", "k": "task", "pos": 0, "f": self.over_with(at(d))} for d in heads})  # finished or not, a gap counts from its first day
+                xs.update({d + "^": {"id": d + "^", "k": "task", "pos": 0, "f": self.over_with(at(d), d)} for d in heads})  # finished or not, a gap counts from its first day
             xs[j] = dict(t, f=f)
             if f.get("owner") in self.people:
                 xs[f["owner"]] = self.people[f["owner"]]
         for j in edge:
             done = T.st(self.T[j]) == "done"
-            xs[j] = {"id": j, "k": "task", "pos": 0, "f": self.over_with(at(j)) if done else {"title": "-", "days": 0, "start": T.iso(at(j)["f"])}}
+            xs[j] = {"id": j, "k": "task", "pos": 0, "f": self.over_with(at(j), j) if done else {"title": "-", "days": 0, "start": T.iso(at(j)["f"])}}
         F = T._forecast(T.State(xs), self.today, False)
-        return {j: F[j] for j in down}
+        return {j: dict(F[j], dated=True) if j in self.wanted else F[j] for j in down}  # finished work that waited for it isn't in the small plan
 
-    @staticmethod
-    def over_with(r):
-        return {"title": "-", "status": "done", "begun": T.iso(r["s"]), "done_at": T.iso(r["f"])}
+    def over_with(self, r, i):
+        t = self.T[i]
+        if T.st(t) not in ("doing", "done") and r["s"] >= self.today:  # still to begin, so that day is not a fact yet
+            return {"title": "-", "days": 0, "start": T.iso(r["s"])}
+        return {"title": "-", "status": "done", "begun": T.iso(r["s"]), **({} if T.st(t) == "done" and "done_at" not in t["f"] else {"done_at": T.iso(r["f"])})}
 
 
 class Try:
