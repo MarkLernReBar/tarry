@@ -615,6 +615,15 @@ class Layouts(Base):
         _, t = self.bring("Aufgabe;Status;F\u00e4llig am;Verantwortlich\nEntwurf;Erledigt;15.01.2027;J\u00f6rg\nBau;In Arbeit;31.01.2027;J\u00f6rg\n", "de.csv")
         self.assertEqual([t["Entwurf"]["status"], t["Bau"]["status"], t["Bau"]["due"], t["Bau"]["owner"]], ["done", "doing", "2027-01-31", "J\u00f6rg"])
 
+    def test_a_backlog_nobody_named(self):
+        """A feature list with no "name" column, and priorities of its own."""
+        out, t = self.bring("ID,Area,Feature,Description,Priority,Status,Effort,Size\n" + "".join("F-%d,%s,%s,Longer words about it %d,%s,Backlog,%s,2\n" % x for x in ((1, "Billing", "Refunds", 1, "P0", "M"), (2, "Billing", "Invoices by email", 2, "P1", "L"), (3, "Search", "Saved searches", 3, "P2", "S"), (4, "Search", "Typo tolerance", 4, "Low", "S"))))
+        self.assertIn("came from 'feature'", out)
+        self.assertEqual([(t[x].get("prio"), t[x].get("x:Priority")) for x in ("Refunds", "Invoices by email", "Saved searches", "Typo tolerance")], [("high", "P0"), ("high", "P1"), (None, "P2"), ("low", None)])
+        self.assertEqual([t["Refunds"]["x:Area"], t["Refunds"]["notes"], t["Refunds"]["x:Size"]], ["Billing", "Longer words about it 1", "2"])
+        _, t = self.bring("Ref,Capability,Owner,Priority\n1,Export to PDF,Ana,P1\n2,Dark theme,Ben,P0\n", "b.csv")
+        self.assertEqual(t["Dark theme"]["x:Priority"], "P0")
+
     def test_ids_a_spreadsheet_rounded(self):
         _, t = self.bring("Task ID,Name,Section/Column,Projects,Blocked By (Dependencies)\n1.20871E+15,One,Ready,Back,\n1.20871E+15,Two,Ready,Back,One\n")
         self.assertEqual(t["Two"]["after"], [t["One"]["id"]])

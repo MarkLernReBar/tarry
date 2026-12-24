@@ -47,9 +47,9 @@ It needs Python 3.8 or later and nothing else. Then say **"plan this project"** 
 
 ## This is a beta
 
-It works on made-up projects, by the author's tests and by a Claude that had never seen it. Nobody has run a real one on it yet. In particular, these are not proven:
+It works on made-up projects, by the author's tests and by a Claude that had never seen it. Nobody has run a real project on it yet. In particular, these are not proven:
 
-- **A file exported from a real account.** The import follows the headers those tools write, tested with made-up rows. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
+- **A file exported from a real account.** The import follows the headers those tools write, tested with made-up rows. One real feature backlog, a plain CSV, has come in whole. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
 - **Two people on the live page from two accounts.** Tested with two copies of the page passing each other's changes.
 - **The box on the page** where you say what changed, with Claude answering for real, and a status note running on a schedule by itself.
 - **A whole session on Windows.** The scripts pass every test on Windows, macOS and Linux, but nobody has used it with Claude on Windows yet.

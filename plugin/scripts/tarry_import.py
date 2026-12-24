@@ -176,7 +176,7 @@ def tables(m, rows, extra, board):
                     row[k] += ";" + v
                 elif k not in row:
                     row[k] = v
-                elif k in ("due", "start", "notes", "status"):
+                elif k != "skip":  # two columns for one thing: the first is used, the other is kept
                     row["x:" + h.strip()[:60]] = v
         if sub and not r[0]:
             row["_under"] = last
@@ -187,6 +187,29 @@ def tables(m, rows, extra, board):
     # group titles that were read as tasks: they name the group of what comes after
     groups = {x["_group"] for x in out if not x.get("_maybe")}
     return [x for x in out if not (x.get("_maybe") and x["title"] in groups)]
+
+
+NAMES = {"feature", "feature name", "user story", "story", "idea", "requirement", "deliverable", "activity", "action", "action item", "issue", "bug", "epic", "initiative", "milestone", "work item", "request", "what"}
+
+
+def name_column(m, rows, extra):
+    """No column is called a name: the one that reads like one, or None. It is short text, different on every row, beside something we do know."""
+    for at, heads in enumerate(rows[:6]):
+        known = [means(m, extra, h) for h in heads]
+        if len([h for h in heads if h]) < 2 or not any(known):
+            continue
+        body, best = [r for r in rows[at + 1:] if any(r)], (0, None)
+        for n, h in enumerate(heads):
+            vs = [r[n] for r in body if n < len(r) and r[n]]
+            if not h or known[n] not in (None, "notes") or not vs:
+                continue
+            words = sum(bool(re.search(r"[^\W\d_]{2}", v)) and day(v) is None and not re.match(r"https?://", v) for v in vs) / len(body)
+            size = sum(map(len, vs)) / len(vs)
+            score = words * len(set(vs)) / len(vs) * (1 if size <= 120 else .3) * (.7 if known[n] else 1) + (.5 if m.fold(h) in NAMES else 0) - n / 100
+            if score > max(.6, best[0]):
+                best = (score, h)
+        return best[1]
+    return None
 
 
 def workbook(m, sheets, extra):
@@ -278,7 +301,12 @@ def _rows_of(m, path, extra):
     if raw[:4] == b"\xd0\xcf\x11\xe0":
         raise m.Stop("That is an old or password-protected Excel file. Open it, save it as .xlsx or CSV, and try that.")
     if raw[:2] == b"PK":  # whatever its name says
-        rows, says, skipped = workbook(m, xlsx(m, path), extra)
+        sheets = xlsx(m, path)
+        rows, says, skipped = workbook(m, sheets, extra)
+        guess = None if rows or not sheets else name_column(m, sheets[0], extra)
+        if guess:
+            extra[m.fold(guess)] = "title"
+            rows, says, skipped = workbook(m, sheets, extra)
         return rows, "Excel", name, says, skipped
     if raw[:2] not in (b"\xff\xfe", b"\xfe\xff") and b"\0" in raw[:4000]:
         raise m.Stop("That isn't a table. A CSV, Excel, or Asana or Trello JSON export will work.")
@@ -301,6 +329,10 @@ def _rows_of(m, path, extra):
     csv.field_size_limit(10 ** 8)
     rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text.replace("\0", ""), newline=""), delimiter=d)]
     out = tables(m, rows, extra, None)
+    guess = None if out else name_column(m, rows, extra)
+    if guess:
+        extra[m.fold(guess)] = "title"
+        out = tables(m, rows, extra, None)
     return out, "Asana" if any("key" in r and "_group" in r for r in out) and "Section/Column" in text[:2000] else "table", name, [], 0
 
 
@@ -326,7 +358,9 @@ def run(m, P, a):
         if not eq or v not in HEADS and not v.startswith("x:"):
             raise m.Stop('--map takes "Column name=field"; fields are %s, or x:Anything' % ", ".join(HEADS))
         extra[m.fold(k)] = v
+    told = set(extra)
     rows, kind, name, says, skipped = rows_of(m, a.file, extra)
+    guessed = [k for k in extra if k not in told]
     if not rows:
         raise m.Stop("No tasks found. The file needs a header row with a name column (Name, Task or Title) and at least one more. If yours is called something else: --map \"Its name=title\"")
     for r in rows:
@@ -475,7 +509,7 @@ def run(m, P, a):
         p = m.fold(r.get("prio") or "")
         if p in HIGH or p in ("low", "lowest", "minor", "trivial"):
             f["prio"] = "high" if p in HIGH else "low"
-        elif p and p not in ("medium", "normal", "none", "500"):
+        if p and p not in ("high", "medium", "normal", "low", "none", "500"):  # P0 and P1 are both high here, and not the same thing to them
             x_("Priority", r["prio"])
         if r.get("notes"):
             f["notes"] = m.CONTROL.sub("", str(r["notes"]))[:20000]
@@ -517,6 +551,8 @@ def run(m, P, a):
     bad += odd_links
     F, came = m.forecast(P.S, P.today), {r["_id"] for r in rows}
     print("%s: %s brought in%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else ""))
+    for k in guessed:
+        print("  no column is called a name, so the task names came from '%s'. If that's wrong: undo, then --map \"Its header=title\"" % k)
     if skipped:
         print("  %s left out: a list with no dates, status or sizes" % m.many(skipped, "sheet"))
     for p in m.live(P.S, "project"):
