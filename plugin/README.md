@@ -19,7 +19,7 @@ In most project tools a due date is something a person types and then forgets to
 - **Tells you what a delay costs, when it happens.** Every change says which tasks move, where the project lands now and how much room is left.
 - **Knows why.** Ask why a date is what it is and get the exact chain behind it. Everything else can slip.
 - **What-ifs.** Try a change, see the damage, save nothing.
-- **Sees too much work coming, and finds a way out.** Days of work against days there, per person, per week, with time off and holidays counted. Ask and it says what to do first and what to start later so that every promise holds, or that it can't be done and which breaks cost least.
+- **Sees too much work coming, and finds a way out.** Days of work against days there, per person, per week, with time off and holidays counted, and with the work of everyone who helps. Work that has no date stands apart, so a backlog doesn't hide who is overloaded. Ask and it says what to do first and what to start later so that every promise holds, or that it can't be done and which breaks cost least.
 - **Counts other people's time properly.** A printer's three weeks pass whether or not your team is in. Someone leaving shows up as the work that has nobody.
 - **Writes the status report from the record.** Where the forecast stood last week, where it is now, what got done, which promise was quietly moved. Nobody fills anything in. A page for the client leaves out your people, notes and sizes.
 - **One live page for the team.** Today's list, a timeline you drag, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
@@ -65,6 +65,7 @@ A plan is a folder of text you own, or a private live page in your Claude accoun
 - **No notifications of its own.** A scheduled brief in Claude can do that job, or a connector for your chat tool.
 - **No per-person permissions.** Everyone who can use the plan sees all of it.
 - **Your own statuses are each a kind of four**: to do, doing, waiting, done. "In review" can be a kind of doing, with a column of its own on the board. The forecast only knows the four. An import offers to bring yours along.
+- **A task has one owner**, and as many helpers as you like, each with a share of the day. The dates follow the owner's days. A helper's work is counted, but it doesn't make the task shorter: only a new size does. If a helper is away for part of it, Tarry says so and leaves the date.
 - **A link says when a task may start**: after another ends or starts, with days between or an overlap. It can't say that two must finish together.
 - **It doesn't move work around by itself** when someone has too much. The forecast lets one person's tasks run side by side, so the dates alone don't show it; the workload does. It proposes later starts and sets them only when you say so. Who else could take a task is a suggestion: it doesn't know who can do what.
 - **A forecast is as good as its sizes.** A task without one counts as a day, and it says how many do.
