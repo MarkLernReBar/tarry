@@ -472,7 +472,7 @@ def ripple(S0, F0, S1, F1):
         b = project_end(S1, F1, p["id"])[0]
         due = num(p["f"].get("due"))
         x, y = spare(S0, F0, S0[p["id"]]) if p["id"] in S0 else None, spare(S1, F1, p)
-        if a is not None and b is not None and (a != b or (x is not None and y is not None and x != y)):
+        if a is not None and b is not None and (a != b or (y is not None and x != y)):
             ends.append((p, a, b, due, x, y))
     return moved, [i for i, _, _ in moved if F1[i]["late"] and not F0[i]["late"]], ends
 
@@ -1278,11 +1278,14 @@ def as_much(P, F, path):
             if d in on or d in out or st(P.S[d]) == "done" or not F[d]["dated"] or st(P.S[j]) == "done":
                 continue
             f = F[d]["f"] + 1 if P.S[d]["f"].get("lead") else cal.step(F[d]["f"] + 1, P.S[d]["f"].get("owner"))
-            if opened or r["why"] == "begun":
+            who, gap, begin = None if t.get("lead") else t.get("owner"), t.get("days") != 0, r["s"]
+            if d in kids.get(j, ()) or opened and not ("days" in t or "left" in t or "lead" in t) or r["why"] == "begun":
                 hit = f > r["f"] and (d in kids.get(j, ()) or r["why"] != "begun")
             else:
-                who = None if t.get("lead") else t.get("owner")
-                hit = f > r["s"] if t.get("days") == 0 else cal.step(f + 1, who) > r["s"]
+                if opened:  # it shows its first part's start, so work out when its own work could begin
+                    begin = max([P.today] + [x or 0 for x in holds(P.S)[j]] + [F[x]["f"] + gap for x in after[j] if st(P.S[x]) != "done"])
+                    begin = cal.step(begin, who) if gap else begin
+                hit = r["by"] not in kids.get(j, ()) and (cal.step(f + 1, who) if gap else f) > begin
             if hit:
                 out[d] = True
     return list(out)
@@ -1486,21 +1489,41 @@ def _shown(self, f, v):
 Plan.shown = _shown
 
 
+def undone(events, more=None):
+    """The changes that have been undone (and `more`, if it were too), and the log without them and without the undoing.
+    Undoing an undo brings the first change back."""
+    aim, gone, born = {}, set(), {}
+
+    def off(y):
+        out = True
+        while y:
+            (gone.add if out else gone.discard)(y)
+            out, y = not out, aim[y]
+    for e in events:
+        born.setdefault(e["id"], e["tx"])
+        if e["tx"] not in aim:
+            y = str(e.get("src", ""))
+            y = y[5:] if y[:5] == "undo " and y[5:] in aim else None
+            off(y)
+            aim[e["tx"]] = y
+    if more:
+        off(more)
+    # what a change made keeps its first fields and goes to the bin instead, in case it is restored by hand
+    return gone, born, [e for e in events if (born[e["id"]] == aim[e["tx"]] and e["tx"] not in gone if aim[e["tx"]] else e["tx"] not in gone or born[e["id"]] == e["tx"])]
+
+
 def undo(P, tx):
     """Put back what a change replaced, as a new change. Anything changed again since keeps its newer value."""
     es = [e for e in P.events if e["tx"] == tx]
     if not es:
         raise Stop("There is no change %s. `recent` lists them." % tx)
-    kin = {tx}  # with any undoing of it, and undoing of that
-    for e in P.events:
-        if str(e.get("src", ""))[:5] == "undo " and e["src"][5:] in kin:
-            kin.add(e["tx"])
-    before, touched = replay([e for e in P.events if e["tx"] not in kin]), {}
+    _, born, rest = undone(P.events, tx)
+    before, touched = replay(rest), {}
     for e in es:
         touched.setdefault(e["id"], {}).update(e["f"])
     for i, fs in touched.items():
         k = P.S[i]["k"]
-        if i not in before:
+        if born[i] == tx:  # it made this, so it goes, whatever was written on it since
             f = {"deleted": True} if not P.S[i]["f"].get("deleted") else {}
         else:
             f = {n: before[i]["f"].get(n) for n in fs if before[i]["f"].get(n) != P.S[i]["f"].get(n)}
@@ -1515,14 +1538,8 @@ def undo(P, tx):
 def cmd_undo(P, a):
     if not P.events:
         raise Stop("Nothing to undo.")
-    undone, back = set(), {}
-    for tx, src in {e["tx"]: str(e.get("src", "")) for e in P.events}.items():
-        gone, y = True, src[5:] if src.startswith("undo ") else None
-        back[tx] = y
-        while y:  # undoing an undo brings the first change back
-            (undone.add if gone else undone.discard)(y)
-            gone, y = not gone, back.get(y)
-    own = [e["tx"] for e in P.events if e["w"] == P.who and e["tx"] not in undone and not str(e.get("src", "")).startswith("undo ")]
+    gone = undone(P.events)[0]
+    own = [e["tx"] for e in P.events if e["w"] == P.who and e["tx"] not in gone and not str(e.get("src", "")).startswith("undo ")]
     if not a.tx and not own:
         raise Stop("No change of yours is left to undo. `recent` lists everyone's; name one to undo it.")
     undo(P, a.tx or own[-1])

@@ -47,14 +47,14 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "Can't start until the 20th" | `start=2027-01-20` |
 | "After the review is done" | `after="Client review"`. `after+=` adds one, `after-=` removes one, `;` between several |
 | "Waiting for legal, they said Friday" | `waiting_on="legal's answer" until=friday` |
-| "Tom is off 18 to 22 January" | `set Tom off+="2027-01-18 to 2027-01-22"`. A Friday lunch is not time off |
+| "Tom is off 18 to 22 January" | `set Tom off+="2027-01-18 to 2027-01-22"`. A Friday lunch is not time off. `off-=` takes days back out |
 | "Tom is leaving, last day 8 January" | `set Tom gone=2027-01-08`. It names what is still his after that day. The forecast assumes someone takes over at the same pace, so ask who, and add handover time if there is any |
 | "We promised the client 5 March" | `due=2027-03-05` on the task or project it is about |
 | "Every Monday" | `every=weekly due=monday`. `done` makes the next one |
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |
 | Something with no field here | `x:Budget=1200` |
 
-Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for. A new owner is added as a person by name.
+Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for, or before the parent's own `start` or `until`, unless it has a `start` of its own. A new owner is added as a person by name.
 
 **Do it, then say it.** A stated fact is written without asking. Undo is cheap. Ask first only when you can't tell which task they mean, when the promise itself might be changing, or when more than ten things would be deleted or changed.
 
@@ -66,7 +66,7 @@ Part of a bigger task: `parent`. The size of a task with parts is for all of it,
 
 Every write prints `RIPPLE` lines: which projects land on another day, what else moves, what is `NOW LATE`. That is what the user needs, more than "saved". One or two sentences: "Done. That pushes Go live to 24 February, 12 days after the promise. Build and testing move with it." No ripple? One line is enough. Days late are calendar days; days to spare are working days. Say which when you quote them.
 
-If a promise breaks, offer the way back, tested and not guessed. Run `why <project>`: only the tasks it lists can bring the date in. If it says a task only *sits at its promised date*, ask whether it must wait that long: that is often the cheapest fix. Then try two or three changes with `--dry-run` (split the task, give it to someone with room in `load`, drop a link that isn't real, start something sooner) and say what each one buys. Changing the promise is also an option, and it is theirs to choose.
+If a promise breaks, offer the way back, tested and not guessed. Run `why <project>`: only the tasks it lists can bring the date in, and if it says others have no room either, one alone won't do it. If it says a task only *sits at its promised date*, ask whether it must wait that long: that is often the cheapest fix. Then try two or three changes with `--dry-run` (split the task, give it to someone with room in `load`, drop a link that isn't real, start something sooner) and say what each one buys. Changing the promise is also an option, and it is theirs to choose.
 
 **"What if"** is always `--dry-run`, and you say that nothing was saved.
 

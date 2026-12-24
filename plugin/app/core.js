@@ -291,7 +291,7 @@
     }
     for (const p of live(S1, 'project')) {
       const was = S0.get(p.id), a = was ? projectEnd(S0, F0, p.id)[0] : null, b = projectEnd(S1, F1, p.id)[0], x = was ? spare(S0, F0, was) : null, y = spare(S1, F1, p)
-      if (a !== null && b !== null && (a !== b || (x !== null && y !== null && x !== y))) ends.push({ id: p.id, from: a, to: b, due: num(p.f.due), was: x, spare: y })
+      if (a !== null && b !== null && (a !== b || (y !== null && x !== y))) ends.push({ id: p.id, from: a, to: b, due: num(p.f.due), was: x, spare: y })
     }
     return { moved, ends }
   }
@@ -515,15 +515,29 @@
     for (const e of made) e.t = now
     return { tx, events: made, S }
   }
+  /* The log as if tx were undone: without what has been undone, or the undoing. Undoing an undo brings the first change back. */
+  function undone(events, tx) {
+    const aim = new Map(), gone = new Set(), born = new Map(), log = events.filter(sound).sort(order)
+    const off = (y) => { for (let out = true; y; out = !out, y = aim.get(y)) out ? gone.add(y) : gone.delete(y) }
+    for (const e of log) {
+      if (!born.has(e.id)) born.set(e.id, e.tx)
+      if (aim.has(e.tx)) continue
+      const y = typeof e.src === 'string' && e.src.startsWith('undo ') && aim.has(e.src.slice(5)) ? e.src.slice(5) : null
+      off(y)
+      aim.set(e.tx, y)
+    }
+    off(tx)
+    // what a change made keeps its first fields and goes to the bin instead, in case it is restored by hand
+    return { born, rest: log.filter((e) => (aim.get(e.tx) ? born.get(e.id) === aim.get(e.tx) && !gone.has(e.tx) : !gone.has(e.tx) || born.get(e.id) === e.tx)) }
+  }
   function undo(events, tx, who) {
-    const kin = new Set([tx]) // with any undoing of it, and undoing of that
-    for (const e of events.filter(sound).sort(order)) if (typeof e.src === 'string' && e.src.startsWith('undo ') && kin.has(e.src.slice(5))) kin.add(e.tx)
-    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(events.filter((e) => !kin.has(e.tx))), made = [], touched = new Map(), nx = newId('tx')
+    const { born, rest } = undone(events, tx)
+    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(rest), made = [], touched = new Map(), nx = newId('tx')
     for (const e of es) touched.has(e.id) ? Object.assign(touched.get(e.id), e.f) : touched.set(e.id, { ...e.f })
     for (const [id, fs] of touched) {
       const x = S.get(id), b = before.get(id), f = {}
       if (!x) continue
-      if (!b) { if (!x.f.deleted) f.deleted = true } else
+      if (born.get(id) === tx) { if (!x.f.deleted) f.deleted = true } else
         for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
       if (Object.keys(f).length) made.push({ t: '', w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
     }
