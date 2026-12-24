@@ -92,7 +92,7 @@ function big(n) {
   await other(p, [{ do: 'delete', ref: id('Copy') }]); assert.ok(!(await shown(p, '#out'))); assert.match(await p.textContent('#toast'), /deleted Copy/); assert.equal((await state(p)).get(id('Copy')).f.start, undefined)
   await grab(p, 'Design', 14); await other(p, [{ do: 'delete', ref: id('Design') }]); assert.ok(!(await shown(p, '#read'))); await p.mouse.up(); await rest(p); assert.equal(await lane(p, 'Design').count(), 0); assert.ok(!(await shown(p, '#out')))
   p = await open(seed); await lane(p, 'Photos').locator('.lab').click(); await p.locator('#sheet input[type=number]').fill('9'); await p.keyboard.press('Enter'); await rest(p) // small
-  await p.locator('#sheet select').last().selectOption(id('Go live')); await rest(p); assert.match(await p.textContent('#out'), /Site lands/)
+  await p.locator('#sheet select').last().selectOption(id('Build')); await rest(p); assert.match(await p.textContent('#out'), /Site lands/)
   n0 = await wrote(p); await other(p, [{ do: 'set', ref: id('Copy'), set: { after: [id('Photos')] } }]); assert.match(await p.textContent('#toast'), /the other way round/); assert.ok(!(await shown(p, '#out'))); assert.equal(H.circle(await state(p)).length, 0)
   // and while a bar is still in the hand
   p = await open(seed); await grab(p, 'Copy', 14); await other(p, [{ do: 'set', ref: id('Build'), set: { days: 7 } }]); assert.match(await p.textContent('#read'), /Site lands Mon Feb 8/); await p.keyboard.press('Escape'); await p.mouse.up(); await rest(p); assert.equal(await lane(p, 'Build').count(), 1)

@@ -48,7 +48,7 @@ class Say(Base):
         for s in ("9 days of work in the week of Jan 18, and is there for 5", "Do first: 'Checkout'", "Start 'Search' on Mon Jan 25", "'Test' to Tue Feb 2", "Every promise that holds now still holds", "NOTHING SAVED"):
             self.assertIn(s, out)
         self.assertEqual(len(self.log()), n)
-        self.assertIn("RIPPLE", self.level("Sam", "--apply"))
+        self.assertIn("EFFECT", self.level("Sam", "--apply"))
         self.assertEqual([(e["k"], e["f"], e["src"]) for e in self.log()[n:]], [("task", {"start": "2027-01-25"}, "level")])
         self.assertNotIn("`level`", self.ok("load", day=MON))
         self.assertIn("Nobody has more work", self.level())

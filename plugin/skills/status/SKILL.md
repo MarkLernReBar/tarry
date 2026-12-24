@@ -12,15 +12,15 @@ description: >
 
 ## My day
 
-`T today <name>`. Give the first two or three with the reason each comes first: late, or others are stuck behind it. Then who they are waiting on. Not the whole list.
+`T today <name>`. Give the first two or three with the reason each comes first: late, or others are stuck behind it. Then who they are waiting on. Not the whole list. For someone who owns a project it adds *also in your project*: what is late, what has nobody, and milestones within a week. Say those too: nobody else will.
 
 ## A status report
 
-`T report "<project>" --since -7d`, with `--no-notes` when it goes outside the team. It compares the plan with itself a week ago, from the log: done, added, dropped, promises that were moved, and where the forecast was then and is now. Nobody has to remember anything.
+`T report "<project>" --since -7d`, with `--no-notes` when it goes outside the team. It compares the plan with itself a week ago, from the log: done, added, dropped, promises that were moved, where the forecast was then and is now, and which promises inside it broke (`NOW LATE`), came back or got worse, even if the project's own finish didn't move. If it says there is *nothing to compare with*, say that the plan is newer than the week, not that nothing changed. Nobody has to remember anything.
 
 Write it for the person who will read it, a client or a boss, in under 150 words:
 
-1. **Will it make the date?** Yes or no, first. If the forecast moved, from when to when, and why, in one sentence.
+1. **Will it make the date?** Yes or no, first. A promise that broke inside the project comes first too. If the forecast moved, from when to when, and why, in one sentence.
 2. **What got done**, as results, not task names.
 3. **What we need from you**: decisions and things waited for, each with a day.
 4. **What is next.**

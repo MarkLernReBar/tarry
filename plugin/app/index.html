@@ -401,9 +401,9 @@
         function tell(S1, F1, own = []) {
           const r = H.ripple(S0, F0, S1, F1), late = [], lines = []
           for (const p of r.ends) {
-            const n = short(S1.get(p.id)), was = S0.get(p.id), held = H.num(was.f.due), broke = p.due !== null && p.to > p.due && held !== null && p.from <= held
+            const n = short(S1.get(p.id)), was = S0.get(p.id), held = H.num(was.f.due), over = p.due !== null && p.to > p.due && !p.kept, broke = over && held !== null && (p.from <= held || !!H.kept(S0, F0, was))
             if (broke) late.push(H.projectEnd(S1, F1, p.id)[1])
-            const text = p.due === null ? n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from) : p.to > p.due ? n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise'
+            const text = p.due === null ? n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from) : over ? n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise'
               : n + ' still makes ' + nice(p.due) + ', ' + (p.spare > 0 ? 'with ' + many(p.spare, 'working day') + ' to spare' : 'with nothing to spare')
             broke ? lines.unshift(text) : lines.push(text)
           }
@@ -559,7 +559,7 @@
         function headline() {
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') === 'active' && (!only || p.id === only))
           const all = ps.map((p) => ({ p, end: H.projectEnd(S, F, p.id), due: H.num(p.f.due), spare: H.spare(S, F, p) })).filter((x) => x.end[0] !== null)
-          const late = all.filter((x) => x.due !== null && x.end[0] > x.due).sort((a, b) => b.end[0] - b.due - (a.end[0] - a.due))
+          const late = all.filter((x) => x.due !== null && x.end[0] > x.due && !H.kept(S, F, x.p)).sort((a, b) => b.end[0] - b.due - (a.end[0] - a.due))
           let h = 'Everything lands when promised', s = ''
           if (!all.length) {
             const T = H.live(S, 'task').filter(shown), left = T.filter((t) => st(t) !== 'done'), ends = left.filter((t) => F.get(t.id).dated).map((t) => F.get(t.id).f)
@@ -575,6 +575,8 @@
             if (x) s = sent ? 'Promised for ' + nice(x.due) + '. As of ' + fmt.format(today * 864e5) + '.' : 'Tightest: ' + short(x.p) + ', promised ' + nice(x.due) + ', ' + (x.spare > 0 ? 'with ' + many(x.spare, 'working day') + ' to spare.' : 'with nothing to spare.')
             else h = all.length === 1 ? short(all[0].p) + ' lands ' + nice(all[0].end[0]) : 'Nothing here has been promised a date'
           }
+          const m = sent && all.length === 1 && H.promise(S, F, all[0].p) // what someone outside was promised, not the last thing on our list
+          if (m) { const r = F.get(m.id), d = H.num(m.f.due); h = short(m) + (r.late ? ' lands ' + nice(r.f) + ', ' + many(r.f - d, 'day') + ' late' : ': ' + nice(r.f)); s = 'As of ' + fmt.format(today * 864e5) + '.' }
           const ring = H.circle(S)
           if (ring.length) s = ring.slice(0, 3).map((i) => short(S.get(i))).join(' and ') + ' wait for each other, so the dates can\'t be trusted. Open one and remove what it waits for.'
           $('head').textContent = h
@@ -584,7 +586,7 @@
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') !== 'done')
           return el('div', { class: 'projects' }, ps.length > 1 ? el('button', { 'aria-pressed': String(!only), onclick: () => { only = null; draw() } }, 'All projects', el('span', {}, many(H.live(S, 'task').filter((t) => st(t) !== 'done').length, 'open task'))) : '',
             ps.map((p) => {
-              const [end] = H.projectEnd(S, F, p.id), due = H.num(p.f.due), ts = H.tasksOf(S, p.id), late = end !== null && due !== null && end > due
+              const [end] = H.projectEnd(S, F, p.id), due = H.num(p.f.due), ts = H.tasksOf(S, p.id), late = end !== null && due !== null && end > due && !H.kept(S, F, p)
               return el('button', { 'aria-pressed': String(only === p.id), onclick: () => { only = only === p.id ? null : p.id; draw() } }, short(p),
                 el('span', { class: late ? 'late' : null }, (p.f.status === 'paused' ? 'Paused. ' : '') + ts.filter((t) => st(t) === 'done').length + ' of ' + ts.length + ' done' + (end !== null ? ', lands ' + nice(end) : '')))
             }), canEdit() ? el('button', { class: 'add', onclick: addTask }, 'Add a task') : '')
@@ -624,7 +626,7 @@
           const behind = (t) => (b.down.get(t.id) ? many(b.down.get(t.id), 'task') + ' behind it' : '')
           const on = (t) => word(t) && !t.f.waiting_on ? (t.f.until ? 'until ' + nice(H.num(t.f.until)) : '') : 'on ' + (t.f.waiting_on || 'something not written down') + (t.f.until ? ', until ' + nice(H.num(t.f.until)) : '')
           const after = (t) => { const d = (t.f.after || []).map((i) => S.get(i)).find((x) => x && !x.f.deleted && (st(x) !== 'done' || F.get(t.id).at === x.id)); return d ? 'after ' + tied(t, d.id) : '' }
-          const L = [group('Do now', f('now'), behind), group('Late, but not ready to start', f('late'), after)], R = [group('Waiting on someone', f('waiting'), on), group('Next 7 days', f('soon'), after), group('Nobody\'s job yet', f('nobody')), group('No news for a week', f('quiet')), group('No size or date yet', f('loose').filter((t) => me || H.person(S, t.f.owner)))]
+          const L = [group('Do now', f('now'), behind), group('Late, but not ready to start', f('late'), after)], R = [group('Also in your project', f('yours'), after), group('Waiting on someone', f('waiting'), on), group('Next 7 days', f('soon'), after), group('Nobody\'s job yet', f('nobody')), group('No news for a week', f('quiet')), group('No size or date yet', f('loose').filter((t) => me || H.person(S, t.f.owner)))]
           if (![...L, ...R].some(Boolean)) return [el('div', { class: 'empty' }, el('h2', {}, 'Nothing needs you today'), el('p', { class: 'dim' }, 'The timeline shows what is coming.'))]
           return [el('div', { class: 'cols' }, el('div', {}, L.some(Boolean) ? L : el('p', { class: 'dim' }, 'Nothing is ready to start today.')), el('div', {}, R))]
         }
@@ -717,7 +719,7 @@
               const [e, last] = H.projectEnd(S, G, p.id), due = H.num(p.f.due), m = ends.get(p.id)
               if (last && G.get(last).late) { const c = H.chain(G, last); c.forEach((i, n) => n && hot.add(c[n - 1] + ' ' + i)) }
               if (!m || e === null) continue
-              const late = due !== null && e > due, s0 = S0.get(p.id), old = ghosts && s0 ? H.projectEnd(S0, F0, p.id)[0] : null, says = late ? many(e - due, 'day') + ' late' : ''
+              const late = due !== null && e > due && !H.kept(S, G, p), s0 = S0.get(p.id), old = ghosts && s0 ? H.projectEnd(S0, F0, p.id)[0] : null, says = late ? many(e - due, 'day') + ' late' : ''
               landed.set(p.id, e)
               put(m.land, 'left', x(e) + W)
               if (m.says !== says) { m.says = says; m.land.firstChild.textContent = says; m.land.classList.toggle('over', late); m.gap.hidden = !late }

@@ -48,13 +48,41 @@ class Slow:
                 else:
                     f = self.walk(b, n, who) if n else b
                 f = max(f, today if lead and "left" not in t else self.walk(today, 1, who))
+            elif lead:
+                f = self.outside(t, tasks, out, today, promises)
             else:
                 begin = max([today, start or today, t["until"] if t["status"] == "waiting" else today] + [out[d] + ONE * bool(n or lead) for d in get("after", ()) if d not in done])
                 if due and not start and promises:  # the last day to begin and still keep the promise
-                    begin = max(begin, self.walk(due - timedelta(lead - 1), 1, None, -ONE) if lead else self.walk(due, n, who, -ONE) if n else due)
-                f = self.walk(begin, 1, None) + timedelta(lead - 1) if lead else self.walk(begin, n, who) if n else begin
+                    begin = max(begin, self.walk(due, n, who, -ONE) if n else due)
+                f = self.walk(begin, n, who) if n else begin
             out[t["id"]] = f
         return out
+
+    def outside(self, t, tasks, out, today, promises):
+        """The last day of a printer or a permit that nobody has marked as begun."""
+        by, state = {x["id"]: x for x in tasks}, t["status"]
+        length = lambda first: first + timedelta(t["lead"] - 1)
+        if state == "waiting" and t.get("begun") and not t.get("until"):
+            return max(today, length(max(t["begun"], t.get("start") or t["begun"])))
+        facts = []  # days it can't have begun before
+        for d in t.get("after", ()):
+            if by[d]["status"] == "done":
+                facts.append(by[d]["done_at"] + ONE)
+            else:
+                facts.append(max(today, out[d] + ONE))
+        if t.get("start"):
+            facts.append(t["start"])
+        first = max(facts) if facts else today
+        if state == "waiting" and t.get("until"):
+            if t.get("begun"):
+                first, facts = t["begun"], [t["begun"]]
+            if not facts or t["until"] >= first:
+                return max(today, t["until"])  # they named the day
+            if t.get("begun"):
+                return max(today, length(max(first, t.get("start") or first)))
+        if t.get("due") and not t.get("start") and promises:
+            first = max(first, self.walk(length(t["due"]) - 2 * timedelta(t["lead"] - 1), 1, None, -ONE))
+        return max(today, length(self.walk(first, 1, None)))
 
 
 def plan(R):
@@ -72,7 +100,10 @@ def plan(R):
             t["owner"] = R.choice(list(off))
         r = R.random()
         if r < .9:
-            t.update({"lead": R.choice([1, 3, 7, 21])} if r < .15 else {"days": R.choice([0, .125, .5, 1, 1.5, 2, 3, 5, 10])})
+            t.update({"lead": R.choice([1, 3, 7, 21])} if r < .25 else {"days": R.choice([0, .125, .5, 1, 1.5, 2, 3, 5, 10])})
+        if t["status"] == "waiting" and "lead" in t and R.random() < .6:
+            t.update(R.choice([{"begun": day(-15, 1)}, {"until": None}, {"until": None, "begun": day(-15, 1)}]))
+            t = {k: v for k, v in t.items() if v is not None}
         if R.random() < .3:
             t["due"] = day(-10, 60)
         if R.random() < .2 and (r < .9 or t["status"] == "doing"):

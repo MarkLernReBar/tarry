@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import tarry as T
 
 JS = """const H=require(%s),fs=require('fs');const out=[];for(const x of JSON.parse(fs.readFileSync(0))){const S=H.replay(x.events),F=H.forecast(S,x.today),b=H.brief(S,F,x.today,x.me);
-const r={state:Object.fromEntries([...S].map(([i,v])=>[i,v.f])),F:Object.fromEntries(F),ends:H.live(S,'project').map(p=>[p.id,...H.projectEnd(S,F,p.id),H.spare(S,F,p)]),load:[...H.loads(S,F,x.today)].map(([i,w])=>[i,w.map(y=>[y.week,Math.round(y.work*1e9)/1e9,y.room,y.tasks,y.guessed])]),
+const r={state:Object.fromEntries([...S].map(([i,v])=>[i,v.f])),F:Object.fromEntries(F),ends:H.live(S,'project').map(p=>[p.id,...H.projectEnd(S,F,p.id),H.spare(S,F,p),(H.kept(S,F,p)||{}).id||null]),load:[...H.loads(S,F,x.today)].map(([i,w])=>[i,w.map(y=>[y.week,Math.round(y.work*1e9)/1e9,y.room,y.tasks,y.guessed])]),
 brief:Object.fromEntries(Object.entries(b).map(([k,v])=>[k,k==='down'?Object.fromEntries(v):v.map(t=>t.id)])),chains:H.live(S,'task').map(t=>H.chain(F,t.id)),loops:H.live(S,'task').map(t=>H.loop(S,t.id)),stages:H.stages(S),stage:H.live(S,'task').map(t=>[H.stage(S,t).id,H.word(S,t)]),next:(x.next||[]).map(n=>H.nextDate(...n))};out.push(r)}
 console.log(JSON.stringify(out))"""
 
@@ -23,7 +23,7 @@ def py(x):
     P.S, P.today = T.replay(events), x["today"]
     F = T.forecast(P.S, P.today)
     b = T.brief(P, F, x["me"])
-    return {"state": {i: v["f"] for i, v in P.S.items()}, "F": F, "ends": [[p["id"], *T.project_end(P.S, F, p["id"]), T.spare(P.S, F, p)] for p in T.live(P.S, "project")],
+    return {"state": {i: v["f"] for i, v in P.S.items()}, "F": F, "ends": [[p["id"], *T.project_end(P.S, F, p["id"]), T.spare(P.S, F, p), (T.kept(P.S, F, p) or {}).get("id")] for p in T.live(P.S, "project")],
             "load": [[i, [[w["week"], round(w["work"], 9), w["room"], w["tasks"], w["guessed"]] for w in ws]] for i, ws in T.loads(P.S, F, P.today).items()],
             "brief": {k: v if k == "down" else [t["id"] for t in v] for k, v in b.items()}, "chains": [T.chain(P.S, F, t["id"]) for t in T.live(P.S, "task")], "loops": [bool(T.loop(P.S, t["id"])) for t in T.live(P.S, "task")],
             "stages": T.stages(P.S), "stage": [[T.stage(P.S, t)["id"], T.word(P.S, t)] for t in T.live(P.S, "task")], "next": [T.next_date(*n) for n in x.get("next", [])]}
@@ -51,7 +51,7 @@ def story(R):
         a = R.randrange(0, 30)
         put("person", p, {"name": p, **({"off": [[T.iso(today + a), T.iso(today + a + R.randrange(9))]]} if R.random() < .5 else {})})
     for p in projects:
-        put("project", p, {"name": p, "due": day(0, 60), "status": R.choice(["active", "active", "paused"])})
+        put("project", p, {"name": p, "due": day(0, 60), "status": R.choice(["active", "active", "paused"]), "owner": R.choice(people)})
     for _ in range(len(tasks) * 3):
         f = {}
         for k, v in {"title": "T é " + str(R.random()), "project": R.choice(projects), "status": R.choice(T.STATUS), "owner": R.choice(people + ["p_gone"]), "start": day(), "due": day(), "days": R.choice([0, .5, 1, 2.5, 3, 8]), "left": R.choice([1, .5, 4]), "lead": R.choice([0, 1, 7, 10.5, 42]),
@@ -64,6 +64,14 @@ def story(R):
         if R.random() < .06:
             f["deleted"] = R.choice([True, False])
         put("task", R.choice(tasks), f)
+    if R.random() < .3:  # an event on the day the project is promised for, and work after it
+        d, (a, b) = day(0, 40), R.sample(tasks, 2)
+        put("project", "pr_1", {"due": d})
+        put("task", a, {"title": "Event", "project": "pr_1", "days": 0, "lead": None, "due": d, "start": R.choice([None, d]), "after": None, "status": R.choice(["todo", "todo", "done"]), "done_at": d if T.num(d) <= today else None})
+        for t in [b] + [t for t in tasks if t not in (a, b) and R.random() < .8]:
+            put("task", t, {"project": "pr_1", "after": [a], "parent": None, "status": "todo"} if R.random() < .7 else {"project": "pr_2"})
+        for e in es[-len(tasks) - 2:]:
+            e["t"] = "2027-01-05" + e["t"][10:] if e["f"] else e["t"]
     if R.random() < .2:
         es.append(R.choice([None, 5, {"t": "x"}, dict(es[0], k="zzz"), dict(es[0], n=-1), dict(es[0], t="2027-01-01")]))
     return {"events": es, "today": today, "me": R.choice([None] + people), "next": [[R.choice(["1d", "3d", "1w", "2w", "1m", "3m", "12m"]), R.choice([None, today + R.randrange(-90, 90)]), today] for _ in range(6)]}
@@ -76,7 +84,7 @@ class Agree(unittest.TestCase):
     def test_random_plans(self):
         R = random.Random(11)
         cases = [story(R) for _ in range(600)]
-        loops = 0
+        loops = events = clocks = 0
         for x, js in zip(cases, node(cases)):
             want = json.loads(json.dumps(py(x)))
             for k in want:
@@ -84,7 +92,11 @@ class Agree(unittest.TestCase):
             S = T.replay(sorted([e for e in x["events"] if T.sound(e)], key=lambda e: (e["t"], e["tx"], e["n"])))
             self.assertTrue({t["id"] for t in T.live(S, "task") if T.loop(S, t["id"])} <= T.looped(S))
             loops += any(want["loops"])
+            events += any(e[4] for e in want["ends"])
+            clocks += any(t["f"].get("lead") and T.st(t) in ("todo", "waiting") and want["F"][t["id"]]["s"] < x["today"] for t in T.live(S, "task"))
         self.assertGreater(loops, 20)
+        self.assertGreater(events, 20)
+        self.assertGreater(clocks, 100)
 
     def test_page_changes_read_back(self):
         js = """const H=require(%s);const today=H.num('2027-01-04');let ev=[];const go=(s,w='me')=>{const c=H.change(ev,s,w,today);ev.push(...c.events);return c};
