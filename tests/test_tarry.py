@@ -623,6 +623,12 @@ class Layouts(Base):
         self.assertEqual([t["Refunds"]["x:Area"], t["Refunds"]["notes"], t["Refunds"]["x:Size"]], ["Billing", "Longer words about it 1", "2"])
         _, t = self.bring("Ref,Capability,Owner,Priority\n1,Export to PDF,Ana,P1\n2,Dark theme,Ben,P0\n", "b.csv")
         self.assertEqual(t["Dark theme"]["x:Priority"], "P0")
+        long = ["Item %d lets a manager %s, so that nobody has to ask for it again and the numbers agree." % (n, "see every open request in one place " * (3 + n % 12)) for n in range(52)]  # whole sentences under a plain header, short text beside them
+        self.assertGreater(sorted(map(len, long))[26], 170)
+        out, t = self.bring("Feature,Surface,Priority,Status\n" + "".join('"%s",Screen %d of the app,P%d,Idea\n' % (x, n, n % 3) for n, x in enumerate(long)), "c.csv")
+        self.assertIn("came from 'feature'", out)
+        self.assertTrue(set(x.replace("  ", " ") for x in long) <= set(t))
+        self.assertEqual(t[long[1].replace("  ", " ")]["x:Surface"], "Screen 1 of the app")
 
     def test_ids_a_spreadsheet_rounded(self):
         _, t = self.bring("Task ID,Name,Section/Column,Projects,Blocked By (Dependencies)\n1.20871E+15,One,Ready,Back,\n1.20871E+15,Two,Ready,Back,One\n")

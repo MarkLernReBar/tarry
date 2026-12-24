@@ -189,11 +189,11 @@ def tables(m, rows, extra, board):
     return [x for x in out if not (x.get("_maybe") and x["title"] in groups)]
 
 
-NAMES = {"feature", "feature name", "user story", "story", "idea", "requirement", "deliverable", "activity", "action", "action item", "issue", "bug", "epic", "initiative", "milestone", "work item", "request", "what"}
+NAMES = {"feature", "feature name", "user story", "story", "idea", "requirement", "deliverable", "activity", "action", "action item", "issue", "bug", "epic", "initiative", "milestone", "work item", "request", "feature request", "what"}
 
 
 def name_column(m, rows, extra):
-    """No column is called a name: the one that reads like one, or None. It is short text, different on every row, beside something we do know."""
+    """No column is called a name: the one that reads like one, or None. A header that says so wins, however long its text. Among the rest: short text, different on every row, beside something we do know."""
     for at, heads in enumerate(rows[:6]):
         known = [means(m, extra, h) for h in heads]
         if len([h for h in heads if h]) < 2 or not any(known):
@@ -204,8 +204,10 @@ def name_column(m, rows, extra):
             if not h or known[n] not in (None, "notes") or not vs:
                 continue
             words = sum(bool(re.search(r"[^\W\d_]{2}", v)) and day(v) is None and not re.match(r"https?://", v) for v in vs) / len(body)
-            size = sum(map(len, vs)) / len(vs)
-            score = words * len(set(vs)) / len(vs) * (1 if size <= 120 else .3) * (.7 if known[n] else 1) + (.5 if m.fold(h) in NAMES else 0) - n / 100
+            score, size = words * len(set(vs)) / len(vs), sum(map(len, vs)) / len(vs)
+            if m.fold(h) in NAMES and score > .5:
+                return h
+            score = score * (1 if size <= 120 else .3) * (.7 if known[n] else 1) - n / 100
             if score > max(.6, best[0]):
                 best = (score, h)
         return best[1]
