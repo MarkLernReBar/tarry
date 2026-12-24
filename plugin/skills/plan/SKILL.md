@@ -54,9 +54,13 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "We promised the client 5 March" | `due=2027-03-05` on the task or project it is about |
 | "Every Monday" | `every=weekly due=monday`. `done` makes the next one |
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |
+| "It's in review", "with the client" | `status="in review"`, if the plan has that status: see below |
 | Something with no field here | `x:Budget=1200` |
 
 Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for, or before the parent's own `start` or `until`, unless it has a `start` of its own. A new owner is added as a person by name. `after=` says all of it, gaps too; `after+="Plaster +3d"` changes one gap and leaves the rest. A gap goes when its link goes. A name that really ends in `+2d` is read as the name; if it could be both, the script asks for the id.
+
+**Statuses of their own.** `T status` lists them in order. Each is a kind of todo, doing, waiting or done, and the forecast sees only the kind: `T status "In review" kind=doing`, then `T set "Copy" status="in review"`. Ask what a word means if you can't tell, above all whether it means finished.
+Change one with `name=`, `kind=`, `after="Doing"` or `before="Done"`. `--remove` leaves its tasks in the plain kind, or `--to "Waiting"` moves them. In a batch: `{"do":"status","ref":"In review","set":{"kind":"doing"}}`. Setting `status=doing` takes a task out of "In review" and into plain Doing.
 
 **Do it, then say it.** A stated fact is written without asking. Undo is cheap. Ask first only when you can't tell which task they mean, when the promise itself might be changing, or when more than ten things would be deleted or changed.
 
@@ -82,7 +86,7 @@ If a promise breaks, offer the way back, tested and not guessed. Run `why <proje
 
 | To | Run |
 |---|---|
-| See everything, or one project | `plan [project]`. `--all` adds finished work |
+| See everything, or one project | `plan [project]`. `--all` adds finished work. `--status "in review"` shows only those; `--status doing` every status of that kind |
 | What to do now, for one person or all | `today [name]` |
 | Why a date is what it is | `why <task or project>` |
 | Who has too much, by week | `load` |

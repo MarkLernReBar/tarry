@@ -14,7 +14,7 @@ for, who is away and which days are worked). app/core.js computes the same forec
 
 Standard library only. No network access. Python 3.8+.
 """
-import argparse, contextlib, difflib, functools, json, os, re, secrets, shutil, sys, unicodedata
+import argparse, contextlib, difflib, functools, hashlib, json, os, re, secrets, shutil, sys, unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 VERSION = "0.4.2"
@@ -29,7 +29,7 @@ FIELDS = {
     "person": {"name": "s", "email": "s", "role": "s", "off": "ranges", "gone": "d"},
     "project": {"name": "s", "goal": "s", "due": "d", "owner": "id", "status": ("active", "paused", "done")},
     "task": {"title": "s", "project": "id", "section": "s", "status": STATUS, "owner": "id", "start": "d", "due": "d", "days": "n", "lead": "n", "left": "n", "left_at": "d", "after": "ids", "parent": "id",
-             "prio": ("high", "low"), "every": "every", "done_at": "d", "begun": "d", "until": "d", "waiting_on": "s", "notes": "s"},
+             "prio": ("high", "low"), "every": "every", "done_at": "d", "begun": "d", "until": "d", "waiting_on": "s", "notes": "s", "word": "id"},
     "note": {"on": "id", "text": "s", "said_by": "s", "said_at": "d"},
 }
 NAME = {"project": "name", "person": "name", "task": "title", "plan": "name", "note": "text"}
@@ -38,6 +38,7 @@ DAY = re.compile(r"^\d{4}-\d\d-\d\d\Z", re.A)
 EVERY = re.compile(r"^[1-9]\d?[dwm]\Z", re.A)
 GAP = re.compile(r"^(start)?([+-]\d{1,3}[dc])?\Z", re.A)  # field gap:<id>, for a link in `after`: +2d working days, +2c calendar days, -3d an overlap, start+5d from the other's start
 GAP_SAID = re.compile(r"^(?P<name>.*?)(?P<head>\s+start)?(?:(?:\s+(?=-)|\s*(?=\+))(?P<sign>[+-])\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<cal>calendar\s+|working\s+)?(?P<unit>d|days?|w|weeks?|h|hrs?|hours?|m|mins?|minutes?|months?))?\s*\Z", re.A | re.I | re.S)
+OWN = re.compile(r"^status:w_[0-9a-z]{1,40}\Z", re.A)  # a status of the team's own, on the plan: [name, kind, place]. A task in it has the kind in `status` and w_... in `word`
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")  # nothing a person types; some of it can rewrite a terminal
 EPOCH = date(1970, 1, 1).toordinal()
 FAR = 3660  # working days we are willing to look ahead
@@ -94,6 +95,9 @@ def clean(kind, field, v):
         return v if isinstance(v, str) and v and len(v) <= 5000 else None
     if field.startswith("gap:"):
         return v if kind == "task" and isinstance(v, str) and v and GAP.match(v) else None
+    if kind == "plan" and OWN.match(field):
+        return v if (isinstance(v, list) and len(v) == 3 and isinstance(v[0], str) and 0 < len(v[0]) <= 60 and isinstance(v[1], str) and v[1] in STATUS
+                     and isinstance(v[2], (int, float)) and not isinstance(v[2], bool) and 0 <= v[2] <= 1000) else None
     ty = FIELDS[kind].get(field)
     if isinstance(ty, tuple):
         return v if v in ty and isinstance(v, str) else None
@@ -146,9 +150,12 @@ class State(dict):
         return self.memo[key]
 
 
-def lay(k, old, fs):
-    """Put the fields of one entry over the old ones. A gap lives and dies with its link: taken off by anybody, in any order, it doesn't come back when the link does."""
+def lay(x, e):
+    """Put one entry's fields on a thing. A gap lives and dies with its link: taken off by anybody, in any order, it doesn't come back when the link does."""
+    k, fs, old = e["k"], e["f"], x["f"]
     had = old.get("after") or ()
+    if "status" in fs and "word" in old and "word" not in fs and (fs["status"] is None or fs["status"] in STATUS) and (fs["status"] or "todo") != st(x):
+        del old["word"]  # written by an older page or script, which doesn't know the word is there
     for f, v in fs.items():
         if v is None:
             old.pop(f, None)
@@ -169,7 +176,7 @@ def replay(events):
         if x["k"] != e["k"]:
             continue
         x["u"] = e["t"]
-        lay(e["k"], x["f"], e["f"])
+        lay(x, e)
     return State(S)
 
 
@@ -201,6 +208,27 @@ def label(x):
 
 def st(t):
     return t["f"].get("status", "todo")
+
+
+def stages(S):
+    """Every status in order: the four, and the team's own among them. The four sit at 1 to 4. [{id, name, kind, place}]"""
+    def make():
+        p = S["plan"]["f"] if "plan" in S and S["plan"]["k"] == "plan" else {}
+        out = [{"id": s, "name": SAY[s], "kind": s, "place": n} for n, s in enumerate(STATUS, 1)] + [{"id": f[7:], "name": v[0], "kind": v[1], "place": v[2]} for f, v in p.items() if f.startswith("status:")]
+        return sorted(out, key=lambda s: (s["place"], s["id"] not in STATUS, s["id"]))
+    return S.once("stages", make)
+
+
+def stage(S, t):
+    """Where a task stands: the team's own status if its word names one of the right kind, else the plain one. So a word can never contradict the kind."""
+    k, w = st(t), t["f"].get("word")
+    return next((s for s in stages(S) if s["id"] == w and s["kind"] == k), None) or next(s for s in stages(S) if s["id"] == k)
+
+
+def word(S, t):
+    """The team's own word for where it stands, or None."""
+    s = stage(S, t) if "word" in t["f"] else None
+    return s["name"] if s and s["id"] not in STATUS else None
 
 
 class Calendar:
@@ -861,11 +889,101 @@ class Plan:
             return iso(self.today + (n or 7 if m[1] else n))
         raise Stop("'%s' isn't a date I can be sure of. Write it as 2027-01-15, friday, tomorrow or +2w." % v)
 
+    def stage(self, v):
+        """A status by its name or id. The team's own come first, then the four and what else people call them."""
+        k, xs = fold(v), stages(self.S)
+        own = [s for s in xs if s["id"] not in STATUS]
+        k2 = ALIAS.get(k, k)
+        s = next((s for s in own if s["id"] == v), None) or next((s for s in own if fold(s["name"]) == k), None) or next((s for s in xs if s["id"] == k2), None)
+        if not s:
+            near = difflib.get_close_matches(k, [fold(x["name"]) for x in xs], 1, 0.6)
+            raise Stop("status is one of: %s. Not '%s'.%s A status of your own is made with: status \"In review\" kind=doing" % (", ".join(x["name"] if x in own else x["id"] for x in xs), v, " Did you mean %s?" % near[0] if near else ""))
+        return s
+
+    def define(self, name, given=None, src=None):
+        """Make or change a status of the team's own: kind, name, and its place, after or before another. Returns its id."""
+        given = dict(given or {})
+        name, own = " ".join(CONTROL.sub("", str(name or "")).split()), [s for s in stages(self.S) if s["id"] not in STATUS]
+        odd = set(given) - {"kind", "name", "after", "before"}
+        if odd:
+            raise Stop("a status takes kind, name, and after or before, not %s" % ", ".join(sorted(odd)))
+        old = next((s for s in own if s["id"] == name), None) or next((s for s in own if fold(s["name"]) == fold(name)), None)
+        call = " ".join(CONTROL.sub("", str(given.get("name") or (old["name"] if old else name))).split())
+        four = {fold(x) for s in STATUS for x in (s, SAY[s])}
+        if not old and fold(name) in four or fold(call) in four:
+            raise Stop("To do, Doing, Waiting and Done are always there. Your own needs another name, and a kind that is one of them.")
+        if not call or len(call) > 60:
+            raise Stop("a status needs a name of up to 60 characters")
+        if any(fold(s["name"]) == fold(call) for s in own if s is not old):
+            raise Stop("There is already a status called '%s'" % call)
+        k = fold(given.get("kind") or (old["kind"] if old else ""))
+        k = ALIAS.get(k, k)
+        if k not in STATUS:
+            raise Stop("%s needs a kind, so the forecast knows what it means: kind=todo, doing, waiting or done" % ("'%s'" % call if not given.get("kind") else "'%s' isn't one. '%s'" % (given["kind"], call)))
+        if not old and len(own) >= 40:
+            raise Stop("40 statuses of your own is as many as a board can show")
+        xs = [s for s in stages(self.S) if s is not old]
+        if given.get("after") or given.get("before"):
+            by = self.stage(given.get("after") or given.get("before"))
+            if by is old:
+                raise Stop("'%s' can't go next to itself" % call)
+            at = xs.index(by) + bool(given.get("after"))
+        else:
+            at = max(n for n, s in enumerate(xs) if s["kind"] == k) + 1  # after the last of its kind
+        w = old["id"] if old else "w_" + hashlib.sha256(fold(call).encode("utf-8", "replace")).hexdigest()[:9]  # worked out from the name, so two people adding the same one make one
+        if not old and ("status:" + w) in self.S.get("plan", {"f": {}})["f"]:
+            w = new_id("w")
+        place = old["place"] if old else None
+        if not old or given.get("after") or given.get("before"):
+            lo, hi = xs[at - 1]["place"] if at else 0, xs[at]["place"] if at < len(xs) else xs[-1]["place"] + 1
+            place = round((lo + hi) / 2, 6)
+            if not lo < place < hi or place > 900:  # no room left there: space them all out again
+                xs.insert(at, {"id": w, "place": place})
+                run, n, f = [], 0, {}
+                for s in xs + [None]:
+                    if s and s["id"] not in STATUS:
+                        run.append(s)
+                        continue
+                    for m, x in enumerate(run, 1):
+                        p = round(n + m / (len(run) + 1), 6)
+                        if x["id"] == w:
+                            place = p
+                        elif p != x["place"]:
+                            f["status:" + x["id"]] = [x["name"], x["kind"], p]
+                    run, n = [], n + 1
+                self.put("plan", "plan", f, src)
+        new = [call, k, place]
+        if old and new == [old["name"], old["kind"], old["place"]]:
+            self.notes.append("no change: '%s' is already like that" % call)
+            return w
+        mine = [t for t in live(self.S, "task") if old and stage(self.S, t) == old]
+        self.put("plan", "plan", {"status:" + w: new}, src)
+        self.notes.append("status: %s, a kind of %s" % (call, SAY[k].lower()) + (", was %s" % old["name"] if old and old["name"] != call else ""))
+        if old and old["kind"] != k:  # what is in it goes with it
+            for t in mine:
+                self.do({"do": "set", "ref": t["id"], "set": {"status": w}, "source": src})
+        return w
+
+    def drop(self, name, to=None, src=None):
+        """Take a status of the team's own away. What is in it goes where they say, or stays as its plain kind."""
+        s = self.stage(name)
+        if s["id"] in STATUS:
+            raise Stop("%s is one of the four that are always there" % s["name"])
+        mine, to = [t for t in live(self.S, "task") if stage(self.S, t) == s], self.stage(to or s["kind"])
+        if to is s:
+            raise Stop("What is in '%s' has to go to another one" % s["name"])
+        self.put("plan", "plan", {"status:" + s["id"]: None}, src)
+        for t in mine:
+            self.do({"do": "set", "ref": t["id"], "set": {"status": to["id"]}, "source": src})
+        self.notes.append("status removed: %s. %s" % (s["name"], "Nothing was in it." if not mine else "%s now %s" % (many(len(mine), "task that was in it is", "tasks that were in it are"), to["name"])))
+
     def value(self, kind, f, v):
         """What the user wrote, as the field holds it. None clears."""
         if v is None or v == "" or v == []:
             return None
         ty = FIELDS[kind].get(f)
+        if f == "word":
+            raise Stop("Set status to the name of your own status; the rest follows")
         if isinstance(v, dict) or isinstance(v, list) and ty not in ("ids", "days", "ranges", "week"):
             raise Stop("%s takes one value, not %s" % (f, json.dumps(v, ensure_ascii=False)[:80]))
         if f.startswith("x:"):
@@ -899,7 +1017,6 @@ class Plan:
             return list(self.links(v))
         if isinstance(ty, tuple):
             s = fold(v)
-            s = ALIAS.get(s, s) if ty is STATUS else s
             if s in ty:
                 return s
             if f == "prio" and s in ("urgent", "critical", "top", "1", "p0", "p1"):
@@ -969,7 +1086,7 @@ class Plan:
         S = State(self.S) if self.S is self.S0 else self.S
         x = S.get(e["id"])
         x = dict(x, f=dict(x["f"]), u=e["t"]) if x else {"id": e["id"], "k": e["k"], "f": {}, "t": e["t"], "u": e["t"], "by": e["w"], "pos": len(S)}
-        lay(e["k"], x["f"], e["f"])
+        lay(x, e)
         S[e["id"]] = x
         return S
 
@@ -992,6 +1109,9 @@ class Plan:
                 else:
                     cur = [x for x in cur if x not in add]
                 out[f[:-1]] = cur or None
+            elif kind == "task" and f == "status" and isinstance(v, str) and v:
+                s = self.stage(v)
+                out["status"], out["word"] = s["kind"], s["id"] if s["id"] not in STATUS else None
             else:
                 out[f] = self.value(kind, f, v)
         if kind == "task":
@@ -1026,6 +1146,12 @@ class Plan:
             a, b = out.get("start"), out.get("due")
             if a and b and a > b:
                 raise Stop("That starts %s, after it is due %s." % (a, b))
+            if "status" in out:  # kind and word are always written together, so of two changes at once the later one stands whole
+                if (s or "todo") == old.get("status", "todo"):
+                    out.setdefault("word", old.get("word"))
+                out.setdefault("word", None)
+                if (len(stages(self.S)) > 4 or "word" in old) and (s, out["word"]) != (old.get("status"), old.get("word")):
+                    return {f: v for f, v in out.items() if v != old.get(f) or f in ("status", "word")}
         return {f: v for f, v in out.items() if v != old.get(f)}
 
     def do(self, op, force=False):
@@ -1057,6 +1183,8 @@ class Plan:
                 raise Stop("'%s' needs a ref" % do)
             x = self.S.get("plan") if do == "set" and op["ref"] == "plan" and "plan" in self.S else (self.binned(op["ref"]) if do == "restore" else None) or self.find(op["ref"], gone=do == "restore")
             i, S0 = x["id"], x
+            if do == "done" and st(x) == "done":
+                given["status"] = stage(self.S, x)["id"]  # finished already, in their own word for it
             if do == "delete":
                 self.put(x["k"], i, {"deleted": True}, src)
                 mine = [t for t in live(self.S, "task") if t["f"].get("owner") == i and st(t) != "done"] if x["k"] == "person" else []
@@ -1092,12 +1220,18 @@ class Plan:
             home = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
             if home and f.get("due") and (num(home["f"].get("due")) or num(f["due"])) < num(f["due"]) and st(self.S[i]) != "done":
                 self.notes.append("note: %s itself is still promised for %s. If that promise moved too, set it on the project" % (label(home), nice(num(home["f"]["due"]), self.today)))
-            if x["k"] == "task" and f.get("status") == "done":
+            if x["k"] == "task" and f.get("status") == "done" and st(x) != "done":
                 self.finished(self.S[i])
             if x["k"] == "project" and f.get("status") == "done":
                 n = sum(st(t) != "done" for t in tasks_of(self.S, i))
                 if n:
                     self.notes.append("note: %s in it still open, and hidden from now on" % many(n, "task is", "tasks are"))
+        elif do == "status":
+            if op.get("remove"):
+                self.drop(op.get("ref"), op.get("to"), src)
+            else:
+                self.define(op.get("ref"), given, src)
+            return None
         elif do == "note":
             if not str(op.get("text") or "").strip():
                 raise Stop("a note needs text")
@@ -1107,7 +1241,7 @@ class Plan:
             self.put("note", i, {"on": self.find(op["on"])["id"], "text": self.value("note", "text", op["text"])}, src)
             return i
         else:
-            raise Stop("I don't know how to '%s'. Steps are: project, task, person, set, done, note, delete, restore." % do)
+            raise Stop("I don't know how to '%s'. Steps are: project, task, person, set, done, note, delete, restore, status." % do)
         x = self.S[i]
         if x["k"] == "task" and ("after" in x["f"] or "parent" in x["f"]):
             path = loop(self.S, i)
@@ -1147,7 +1281,8 @@ class Plan:
 
 def line(P, F, t, project=False):
     r, f = F[t["id"]], t["f"]
-    bits = [P.owner(t) or "nobody"]
+    w = word(P.S, t)
+    bits = [P.owner(t) or "nobody"] + ([w] if w else [])
     if st(t) == "done":
         bits.append("done " + nice(r["f"], P.today))
     elif not r["dated"]:
@@ -1158,7 +1293,7 @@ def line(P, F, t, project=False):
             bits.append("LATE, promised " + nice(num(f["due"]), P.today))
         elif f.get("due"):
             bits.append("promised " + nice(num(f["due"]), P.today))
-    if st(t) == "waiting":
+    if st(t) == "waiting" and not (w and not f.get("waiting_on") and not f.get("until")):
         bits.append("waiting on " + f.get("waiting_on", "something not written down") + (" until " + nice(num(f["until"]), P.today) if f.get("until") else ""))
     if f.get("prio"):
         bits.append(f["prio"] + " priority")
@@ -1202,6 +1337,8 @@ def commit(P, a):
             print(line(P, F1, x, True))
         elif x["f"].get("deleted"):
             print("deleted %s: %s  (%s)" % (x["k"], label(x), i))
+        elif x["k"] == "plan" and all(k.startswith("status:") for e in P.new if e["id"] == i for k in e["f"]):
+            pass  # the notes say it
         elif x["k"] != "person" or "new person: " + label(x) not in P.notes:
             print("%s: %s  (%s)" % (x["k"], label(x), i))
     for n in P.notes:
@@ -1304,17 +1441,40 @@ def project_line(P, F, p):
     return s
 
 
+def cmd_status(P, a):
+    """The statuses in order, and how many tasks are in each."""
+    count = {}
+    for t in live(P.S, "task"):
+        i = stage(P.S, t)["id"]
+        count[i] = count.get(i, 0) + 1
+    if a.json:
+        return dump([{"id": s["id"], "name": s["name"], "kind": s["kind"], "tasks": count.get(s["id"], 0)} for s in stages(P.S)])
+    for s in stages(P.S):
+        print("%s%s: %s" % (s["name"], "" if s["id"] in STATUS else ", a kind of " + SAY[s["kind"]].lower(), many(count.get(s["id"], 0), "task")))
+    if len(stages(P.S)) == 4:
+        print("To add your own: status \"In review\" kind=doing")
+
+
 def cmd_plan(P, a):
     F = forecast(P.S, P.today)
+    pick = P.stage(a.status) if a.status else None
+    among = lambda t: not pick or stage(P.S, t) == pick or st(t) == pick["id"]  # one of the four means every status of that kind
     ps = [P.find(a.project, ("project",))] if a.project else [p for p in live(P.S, "project") if a.all or p["f"].get("status", "active") == "active"]
     if a.json:
         return dump({"today": iso(P.today), "projects": [dict(p["f"], id=p["id"], finishes=iso(project_end(P.S, F, p["id"])[0])) for p in ps],
-                     "tasks": [dict(t["f"], id=t["id"], status=st(t), owner=P.owner(t), starts=iso(F[t["id"]]["s"]) if F[t["id"]]["dated"] else None, finishes=iso(F[t["id"]]["f"]) if F[t["id"]]["dated"] else None, late=F[t["id"]]["late"])
-                               for t in live(P.S, "task") if t["f"].get("project") in {p["id"] for p in ps} or not a.project]})
+                     **({"statuses": [{"name": s["name"], "kind": s["kind"]} for s in stages(P.S)]} if len(stages(P.S)) > 4 else {}),
+                     "tasks": [dict({k: v for k, v in t["f"].items() if k != "word"}, **({"word": word(P.S, t)} if word(P.S, t) else {}), id=t["id"], status=st(t), owner=P.owner(t), starts=iso(F[t["id"]]["s"]) if F[t["id"]]["dated"] else None, finishes=iso(F[t["id"]]["f"]) if F[t["id"]]["dated"] else None, late=F[t["id"]]["late"])
+                               for t in live(P.S, "task") if (t["f"].get("project") in {p["id"] for p in ps} or not a.project) and among(t)]})
     ids = {p["id"] for p in live(P.S, "project")}
     groups = [(p, tasks_of(P.S, p["id"])) for p in ps]
     if not a.project:
         groups.append((None, [t for t in live(P.S, "task") if t["f"].get("project") not in ids]))
+    if pick:
+        a.all = a.all or pick["kind"] == "done"
+        groups = [(p, [t for t in ts if among(t)]) for p, ts in groups]
+        groups = [(p, ts) for p, ts in groups if ts]
+        if not groups:
+            return print("Nothing is in %s." % pick["name"])
     if not any(ts or p for p, ts in groups):
         print("Nothing planned yet.")
     for p, ts in groups:
@@ -1352,7 +1512,7 @@ def cmd_get(P, a):
     x = P.find(a.ref)
     F = forecast(P.S, P.today)
     if a.json:
-        return dump(dict(x, forecast={k: iso(v) if k in "sf" else v for k, v in F[x["id"]].items()} if x["id"] in F else None))
+        return dump(dict(x, **({"word": word(P.S, x)} if x["k"] == "task" and word(P.S, x) else {}), forecast={k: iso(v) if k in "sf" else v for k, v in F[x["id"]].items()} if x["id"] in F else None))
     if x["k"] == "task":
         print(line(P, F, x, True))
         if F[x["id"]]["dated"] and st(x) != "done":
@@ -1374,7 +1534,7 @@ def cmd_get(P, a):
         for t in live(P.S, "task"):
             if t["f"].get("owner") == x["id"] and st(t) != "done":
                 print("  " + line(P, F, t, True))
-    skip = {"title", "name", "owner", "project", "status", "after", "parent", "left_at"}
+    skip = {"title", "name", "owner", "project", "status", "after", "parent", "left_at", "word"}
     for f, v in x["f"].items():
         if f not in skip and not f.startswith("gap:"):
             print("  %s: %s" % (f[2:] if f.startswith("x:") else f, v if not isinstance(v, list) else ", ".join(" to ".join(y) if isinstance(y, list) else str(y) for y in v)))
@@ -1533,7 +1693,7 @@ def cmd_report(P, a):
             if (n["f"].get("said_at") or n["t"][:10]) > iso(since):
                 print("  said %s by %s, on %s: %s" % (n["f"].get("said_at") or n["t"][:10], n["f"].get("said_by") or n["by"], label(P.S[n["f"]["on"]]), n["f"].get("text", "")))
     if a.json:
-        name = lambda t: {"id": t["id"], "title": label(t), "owner": P.owner(t)}
+        name = lambda t: {"id": t["id"], "title": label(t), "owner": P.owner(t), **({"word": word(P.S, t)} if word(P.S, t) else {})}
         dump([dict({k: v if not isinstance(v, list) else [name(P.S[x]) if isinstance(x, str) else name(x) if isinstance(x, dict) else dict(name(x[0]), was=x[1], now=x[2]) for x in v] for k, v in r.items()}) for r in out])
 
 
@@ -1585,7 +1745,7 @@ def cmd_find(P, a):
     for x in P.S.values():
         if x["f"].get("deleted") or x["k"] == "plan":
             continue
-        if k in fold(json.dumps(list(x["f"].values()) + [n[2:] for n in x["f"] if n.startswith("x:")], ensure_ascii=False)):
+        if k in fold(json.dumps(list(x["f"].values()) + [n[2:] for n in x["f"] if n.startswith("x:")] + ([word(P.S, x) or ""] if x["k"] == "task" else []), ensure_ascii=False)):
             n += 1
             hits.append({"id": x["id"], "kind": x["k"], "name": label(x), "on": x["f"].get("on")} if x["k"] == "note" else {"id": x["id"], "kind": x["k"], "name": label(x)})
             if n <= 40 and not a.json:
@@ -1610,6 +1770,10 @@ def cmd_recent(P, a):
 def _shown(self, f, v):
     if f in ("owner", "project", "parent", "on") and v in self.S:
         return label(self.S[v])
+    if f == "word":
+        return next((s["name"] for s in stages(self.S) if s["id"] == v), "one since removed")
+    if f.startswith("status:") and clean("plan", f, v):
+        return "%s, a kind of %s" % (v[0], SAY[v[1]].lower())
     if f == "after":
         return "; ".join(label(self.S[x]) if x in self.S else x for x in v)
     if f.startswith("gap:") and clean("task", f, v):
@@ -1661,6 +1825,8 @@ def undo(P, tx):
             if "after" in fs:  # gaps go and come back with their links
                 fs = dict(fs, **{n: None for x in (before, P.S) for n in x[i]["f"] if n.startswith("gap:")})
             f = {n: before[i]["f"].get(n) for n in fs if before[i]["f"].get(n) != P.S[i]["f"].get(n)}
+            if "status" in f and "word" in fs:
+                f["word"] = before[i]["f"].get("word")
         if f:
             P.put(k, i, f, "undo " + tx)
     for i in touched:
@@ -1760,10 +1926,12 @@ def cmd_export(P, a):
     import csv
     F = forecast(P.S, P.today)
     own = sorted({k for t in live(P.S, "task") for k in t["f"] if k.startswith("x:")})
+    kinds = len(stages(P.S)) > 4  # with statuses of their own, what kind each is, for whoever reads this file next
     head = ["Task ID", "Name", "Section/Column", "Status", "Assignee", "Assignee Email", "Start Date", "Due Date", "Completed At", "Days", "Calendar Days", "Forecast Start", "Forecast Finish", "Projects", "Parent task", "Blocked By (Dependencies)", "Priority", "Notes", "Comments"]
     gaps_of = lambda t: "; ".join(tied(P.S, t, d) for d in t["f"].get("after") or () if "gap:" + d in t["f"] and d in P.S)
     gapped = any(k.startswith("gap:") for t in live(P.S, "task") for k in t["f"])
     head += ["Blocked By with Gaps"] if gapped else []  # by itself: other tools look for plain names in the column before it
+    head += ["Status Kind"] if kinds else []
     head += [k[2:] + (" (yours)" if k[2:] in head else "") for k in own]
     lab = lambda i: label(P.S[i]) if i in P.S else ""
     said = {}
@@ -1772,8 +1940,8 @@ def cmd_export(P, a):
     rows = []
     for t in live(P.S, "task"):
         f, r = t["f"], F[t["id"]]
-        rows.append([t["id"], label(t), f.get("section", ""), SAY[st(t)], P.owner(t) or "", P.S[f["owner"]]["f"].get("email", "") if f.get("owner") in P.S else "", f.get("start", ""), f.get("due", ""), f.get("done_at", ""), f.get("days", ""), f.get("lead", ""),
-                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + [f.get(k, "") for k in own])
+        rows.append([t["id"], label(t), f.get("section", ""), stage(P.S, t)["name"], P.owner(t) or "", P.S[f["owner"]]["f"].get("email", "") if f.get("owner") in P.S else "", f.get("start", ""), f.get("due", ""), f.get("done_at", ""), f.get("days", ""), f.get("lead", ""),
+                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + ([SAY[st(t)]] if kinds else []) + [f.get(k, "") for k in own])
     if a.out and a.out.lower().endswith(".xlsx"):
         sheet(a.out, head, rows)
     else:
@@ -1923,6 +2091,13 @@ def main(argv=None):
     p = cmd("plan", "projects and tasks with their forecast")
     p.add_argument("project", nargs="?")
     p.add_argument("--all", action="store_true", help="finished work too")
+    p.add_argument("--status", help="only what is in this one; todo, doing, waiting and done mean every status of that kind")
+    p = cmd("status", "your own statuses: list, add, change, remove", True)
+    p.add_argument("ref", nargs="?", help='"In review"')
+    p.add_argument("fields", nargs="*", help="kind=doing, name=, after= or before= another status")
+    p.add_argument("--remove", action="store_true", help="tasks in it stay, as its plain kind")
+    p.add_argument("--to", help="with --remove: the status its tasks go to")
+    p.add_argument("--json", action="store_true")
     cmd("get", "one thing, with everything about it").add_argument("ref")
     cmd("why", "what a date rests on").add_argument("ref")
     cmd("load", "who has too much").add_argument("--weeks", type=int, default=6)
@@ -1955,6 +2130,8 @@ def main(argv=None):
     p.add_argument("file")
     p.add_argument("--project", help="put everything in this project")
     p.add_argument("--map", action="append", help='"Column name=field"')
+    p.add_argument("--statuses", action="store_true", help="keep the file's own statuses as yours")
+    p.add_argument("--kind", action="append", help='"With client=waiting": what one of its statuses means')
     p = cmd("cloud", "keep this folder and the live page in step")
     p.add_argument("action", choices=["in", "out", "sent", "status"])
     p.add_argument("files", nargs="*")
@@ -2003,6 +2180,13 @@ def main(argv=None):
                 P.do({"do": "done", "ref": r, "at": a.at})
         elif a.cmd == "note":
             P.do({"do": "note", "on": a.ref, "text": a.text, "source": a.source})
+        elif a.cmd == "status":
+            if not a.ref:
+                cmd_status(P, a)
+                return 0
+            if a.to and not a.remove:
+                raise Stop("--to goes with --remove. To put it after another status: after=\"%s\"" % a.to)
+            P.do({"do": "status", "ref": a.ref, "set": pairs(a.fields), "remove": a.remove, "to": a.to})
         elif a.cmd in ("delete", "restore"):
             P.do({"do": a.cmd, "ref": a.ref})
         elif a.cmd == "batch":

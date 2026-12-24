@@ -2,14 +2,15 @@
    No page code here, so it also runs under Node. */
 ;(function (root) {
   'use strict'
-  const STATUS = ['todo', 'doing', 'waiting', 'done']
+  const STATUS = ['todo', 'doing', 'waiting', 'done'], SAY = { todo: 'To do', doing: 'Doing', waiting: 'Waiting', done: 'Done' }
+  const OWN = /^status:w_[0-9a-z]{1,40}$/ // a status of the team's own, on the plan: [name, kind, place]. A task in it has the kind in `status` and w_... in `word`
   const FIELDS = {
     plan: { name: 's', week: 'week', holidays: 'days', tz: 's' },
     person: { name: 's', email: 's', role: 's', off: 'ranges', gone: 'd' },
     project: { name: 's', goal: 's', due: 'd', owner: 'id', status: ['active', 'paused', 'done'] },
     task: {
       title: 's', project: 'id', section: 's', status: STATUS, owner: 'id', start: 'd', due: 'd', days: 'n', lead: 'n', left: 'n', left_at: 'd', after: 'ids', parent: 'id',
-      prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's'
+      prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's', word: 'id'
     },
     note: { on: 'id', text: 's', said_by: 's', said_at: 'd' }
   }
@@ -33,6 +34,7 @@
     if (f === 'deleted') return typeof v === 'boolean'
     if (f.startsWith('x:')) return text(v, 5000)
     if (f.startsWith('gap:')) return kind === 'task' && typeof v === 'string' && v !== '' && GAP.test(v)
+    if (kind === 'plan' && OWN.test(f)) return Array.isArray(v) && v.length === 3 && text(v[0], 60) && STATUS.includes(v[1]) && typeof v[2] === 'number' && v[2] >= 0 && v[2] <= 1000
     const ty = own(FIELDS[kind], f) ? FIELDS[kind][f] : null
     if (Array.isArray(ty)) return ty.includes(v)
     if (ty === 's' || ty === 'id') return text(v, 20000)
@@ -73,6 +75,8 @@
     if (x.k !== e.k) return
     x.u = e.t
     const had = x.f.after || []
+    const s = e.f.status
+    if (own(e.f, 'status') && own(x.f, 'word') && !own(e.f, 'word') && (s === null || STATUS.includes(s)) && (s || 'todo') !== st(x)) delete x.f.word // written by an older page or script, which doesn't know the word is there
     for (const f of Object.keys(e.f)) {
       if (e.f[f] === null) delete x.f[f]
       else if (clean(e.k, f, e.f[f])) x.f[f] = e.f[f]
@@ -109,6 +113,15 @@
   const partsOf = (S, tid) => (grouped(S, 'task', 'parent').get(tid) || []).filter((t) => t.id !== tid)
   const label = (x) => x.f[NAME[x.k]] || '(untitled)'
   const st = (t) => t.f.status || 'todo'
+  /* Every status in order: the four, and the team's own among them. The four sit at 1 to 4. */
+  const stages = (S) => S.once('stages', () => {
+    const p = S.get('plan') && S.get('plan').k === 'plan' ? S.get('plan').f : {}
+    return [...STATUS.map((s, n) => ({ id: s, name: SAY[s], kind: s, place: n + 1 })), ...Object.keys(p).filter((f) => f.startsWith('status:')).map((f) => ({ id: f.slice(7), name: p[f][0], kind: p[f][1], place: p[f][2] }))]
+      .sort((a, b) => a.place - b.place || !STATUS.includes(a.id) - !STATUS.includes(b.id) || cmp(a.id, b.id))
+  })
+  /* Where a task stands: the team's own status if its word names one of the right kind, else the plain one. So a word can never contradict the kind. */
+  const stage = (S, t) => stages(S).find((s) => s.id === t.f.word && s.kind === st(t)) || stages(S).find((s) => s.id === st(t))
+  const word = (S, t) => { const s = stage(S, t); return STATUS.includes(s.id) ? null : s.name }
 
   function calendar(S) {
     const p = S.get('plan') && S.get('plan').k === 'plan' ? S.get('plan').f : {}
@@ -500,10 +513,18 @@
     }
     function fields(k, given, old) {
       const f = {}
+      let both = null
       for (const n of Object.keys(given || {})) {
         let v = given[n]
         if (v === '' || v === undefined || (Array.isArray(v) && !v.length)) v = null
         const ty = FIELDS[k][n]
+        if (k === 'task' && n === 'word') throw new Stop('Set status to the name of your own status')
+        if (k === 'task' && n === 'status' && typeof v === 'string') {
+          const low = (x) => x.trim().toLowerCase(), s = stages(S).find((s) => s.id === v) || stages(S).find((s) => low(s.name) === low(v))
+          if (!s) throw new Stop('There is no status called ' + v)
+          v = s.kind
+          f.word = STATUS.includes(s.id) ? null : s.id
+        }
         if (v !== null && ty === 'id') v = at(v).id
         if (v !== null && ty === 'ids') { // "id" or "id +2d"; the list says all of it, so a link without a gap has none
           const xs = v.map((x) => { const m = S.has(x) || own(alias, x) ? null : /^(\S+)\s+(.+)$/.exec(x); return m ? [at(m[1]).id, gapRead(m[2], calendar(S).week)] : [at(x).id, ''] })
@@ -531,8 +552,12 @@
         if (f.done_at && num(f.done_at) > today) throw new Stop(f.done_at + ' hasn\'t happened yet, so it can\'t have been finished then')
         if (f.start && f.due && f.start > f.due) throw new Stop('That starts after it is due')
       }
+      if (k === 'task' && own(f, 'status')) { // kind and word are always written together, so of two changes at once the later one stands whole
+        if (!own(f, 'word')) f.word = (f.status || 'todo') === (old.status || 'todo') && own(old, 'word') ? old.word : null
+        if ((stages(S).length > 4 || own(old, 'word')) && (f.status !== (own(old, 'status') ? old.status : null) || f.word !== (own(old, 'word') ? old.word : null))) both = { status: f.status, word: f.word }
+      }
       for (const n of Object.keys(f)) if (JSON.stringify(f[n]) === JSON.stringify(own(old, n) ? old[n] : null)) delete f[n]
-      return f
+      return Object.assign(f, both)
     }
     for (const op of steps) {
       let id
@@ -552,7 +577,7 @@
         put(x.k, x.id, { deleted: true })
         if (x.k === 'project') for (const y of tasksOf(S, x.id)) put('task', y.id, { deleted: true })
       } else if (op.do === 'set' || op.do === 'done') {
-        const x = at(op.ref), was = st(x), f = fields(x.k, op.do === 'done' ? { ...op.set, status: 'done' } : op.set, x.f)
+        const x = at(op.ref), was = st(x), f = fields(x.k, op.do === 'done' ? { ...op.set, status: x.k === 'task' && was === 'done' ? stage(S, x).id : 'done' } : op.set, x.f)
         id = x.id
         if (own(f, NAME[x.k]) && f[NAME[x.k]] === null) throw new Stop('It needs a name')
         if (Object.keys(f).length) put(x.k, id, f)
@@ -599,6 +624,7 @@
       if (b && own(fs, 'after')) for (const n of [...gapsIn(b.f), ...gapsIn(x.f)]) fs[n] = null // gaps go and come back with their links
       if (born.get(id) === tx) { if (!x.f.deleted) f.deleted = true } else
         for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
+      if (own(f, 'status') && own(fs, 'word')) f.word = own(b.f, 'word') ? b.f.word : null
       if (Object.keys(f).length) made.push({ t: '', w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
     }
     const t = stamp(events, made), now = made.length ? replay([...events, ...made.map((e) => Object.assign(e, { t }))]) : S
@@ -606,7 +632,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

@@ -14,7 +14,7 @@ HEADS = {  # header, folded -> what it means here
     "owner": "assignee,person,people,owner,assigned to,assignees,responsible,members,who,resource names,resource,verantwortlich,zugewiesen an,responsable,asignado a,assigne a,responsavel", "email": "assignee email,email",
     "start": "start date,start,timeline - start,timeline start,begin,planned start,startdatum,fecha de inicio,date de debut,data de inicio", "start2": "start date text",
     "due": "due date,due,deadline,date,end date,end,timeline - end,timeline end,finish,finish date,target date,due on,timeline,dates,fallig am,falligkeitsdatum,fecha limite,fecha de vencimiento,echeance,date d'echeance,data de vencimento", "due2": "due date text",
-    "status": "status,state,progress,estado,statut", "percent": "% complete,percent complete,%", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,actual finish",
+    "status": "status,state,progress,estado,statut", "kind": "status kind", "percent": "% complete,percent complete,%", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,actual finish",
     "days": "days,duration,effort,estimate,estimated days,size,duration (days)", "lead": "calendar days,lead time", "hours": "estimated time,estimated hours,time estimate,hours", "ms": "time estimated", "seconds": "original estimate", "notes": "notes,description,text,details,long text,card description,task content,beschreibung,descripcion,descricao",
     "project": "projects,project,project name,board,board name,plan name", "parent": "parent task,parent,parent item,parent name,parent id,parent key,parent issue",
     "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "gaps": "blocked by with gaps", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance",
@@ -30,6 +30,58 @@ HIGH = {"high", "critical", "urgent", "critical \u26a0\ufe0f", "highest", "impor
 UNIT = {"m": 1 / 480, "h": 1 / 8, "d": 1, "w": 5, "o": 20}
 SUBITEMS = {"subitems", "unterelemente", "subelementos", "sous-elements", "sous-éléments"}
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
+
+
+# What a team's own status most likely means, first match wins. "done" is never guessed: a task wrongly closed leaves the forecast without a word. None: it sounds finished, so ask.
+KINDS = (("todo", r"^(to|not|no|un(started|assigned|scheduled|planned|sorted))\b|\bready (to start|for (dev\w*|work|design|build))\b|backlog|\bnext\b|planned|queue|\bnew\b|ideas?\b|someday|later|upcoming|selected"),
+         ("waiting", r"\bwait|await|pending|\bhold\b|blocked|stuck|paused|needs? (info|input)|\bparked\b"),
+         (None, r"done|complete|finish|closed|shipped|released|deployed|delivered|published|launched|\blive\b|approved|accepted|signed|sent$|cancel|won.?t|abandon|archive|reject|duplicate"),
+         ("waiting", r"\b(clients?|customers?|vendors?|suppliers?|legal|external|approval)\b"),
+         ("doing", r"review|\btest|\bqa\b|\buat\b|progress|working|ongoing|under ?way|design|develop|coding|writing|draft|editing|build|revis|proof|staging|\bready (to|for)\b|verif|\bcheck"))
+
+
+def guess_kind(m, s):
+    """(kind, why it can't be told or None) for a status that isn't one of ours."""
+    k = next((k for k, rx in KINDS if re.search(rx, m.fold(s))), "")
+    return (k, None) if k else ("todo", "sounds finished, so please say" if k is None else "I can't tell what it means")
+
+
+def plain_status(m, s):
+    """todo, doing, waiting or done, if a status is only another word for one of them."""
+    s = m.fold(s or "")
+    s = "done" if s in DONE else m.ALIAS.get(s, ABROAD.get(s, s))
+    return s if s in m.STATUS else None
+
+
+def own_statuses(m, P, a, rows):
+    """The file's own statuses. {folded: {name, n, kind, id if we have it here, new: to be made, told, doubt}}"""
+    told, out = {}, {}
+    for x in a.kind or ():
+        s, _, k = x.rpartition("=")
+        k = m.ALIAS.get(m.fold(k), m.fold(k))
+        if not s.strip() or k not in m.STATUS:
+            raise m.Stop('--kind takes "Their status=todo", doing, waiting or done')
+        told[m.fold(s)] = k
+    have = {m.fold(s["name"]): s for s in m.stages(P.S) if s["id"] not in m.STATUS}
+    for r in rows:
+        s = " ".join(m.CONTROL.sub("", str(r.get("status_as") or r.get("status") or "")).split())
+        k = m.fold(s)
+        if not s or k in BLANK or k not in told and k not in have and plain_status(m, s):
+            continue
+        if k not in out:
+            kind, doubt = guess_kind(m, s)
+            if k in have:
+                kind, doubt = have[k]["kind"], None
+            elif k in told:
+                kind, doubt = told[k], None
+            elif plain_status(m, r.get("kind")):  # Tarry wrote this file, and said so
+                kind, doubt = plain_status(m, r["kind"]), None
+            out[k] = {"name": s, "n": 0, "kind": kind, "doubt": doubt, "id": have[k]["id"] if k in have else None, "new": k not in have and bool(a.statuses or k in told) and len(s) <= 60}
+        out[k]["n"] += 1
+    lost = [k for k in told if k not in out]
+    if lost:
+        raise m.Stop("No task in the file has the status '%s'" % "', '".join(lost))
+    return out
 
 
 def means(m, extra, h):
@@ -272,7 +324,7 @@ def trello(m, d):
         if c.get("closed") or li.get("closed"):
             continue
         r = {"key": c.get("id"), "title": c.get("name") or "(untitled)", "_group": li.get("name"), "_board": d.get("name"), "notes": c.get("desc"), "due": c.get("due"), "start": c.get("start"),
-             "owner": ", ".join(filter(None, (who.get(i) for i in c.get("idMembers") or []))), "status": "done" if c.get("dueComplete") or m.fold(li.get("name", "")) in DONE else m.fold(li.get("name", ""))}
+             "owner": ", ".join(filter(None, (who.get(i) for i in c.get("idMembers") or []))), "status": "done" if c.get("dueComplete") or m.fold(li.get("name", "")) in DONE else m.fold(li.get("name", "")), "status_as": li.get("name")}
         if c.get("labels"):
             r["x:Labels"] = ", ".join(x.get("name") or x.get("color") or "" for x in c["labels"])
         out.append(r)
@@ -454,6 +506,7 @@ def run(m, P, a):
                     bad.append("'%s' waits for '%s', which isn't in the file" % (near["title"], parts[i].strip()))
                 i += 1
         return out
+    theirs = own_statuses(m, P, a, rows)
     projects, made, needs = {m.fold(m.label(p)): p["id"] for p in m.live(P.S, "project")}, [], {}
     for r in rows:
         for x, g in links(r["after"], r) if r.get("after") else []:
@@ -496,14 +549,23 @@ def run(m, P, a):
         s = m.fold(r.get("status") or "")
         pc = re.match(r"^(\d+(?:\.\d+)?) ?%?$", str(r.get("percent") or ""))
         pc = float(pc[1]) if pc else None
-        s2 = "done" if s in DONE or day(r.get("done_at"), dmy) or m.fold(r.get("done_at") or "") in DONE or pc == 100 else m.ALIAS.get(s, ABROAD.get(s, s))
+        finished = day(r.get("done_at"), dmy) or m.fold(r.get("done_at") or "") in DONE or pc == 100 or s == "done" and m.fold(r.get("status_as") or s) not in DONE
+        s2 = "done" if s in DONE or finished else m.ALIAS.get(s, ABROAD.get(s, s))
+        own = theirs.get(m.fold(r.get("status_as") or r.get("status") or ""))
+        ours = own and (own["id"] or own["new"])
+        if own and not finished and (ours or r.get("kind")):
+            s2 = own["kind"]
         if pc and pc < 100 and s2 not in ("waiting", "done"):
             s2 = "doing"
         if pc and pc != 100:
             x_("% complete", "%g" % pc)
         if s2 in m.STATUS:
             f["status"] = s2
-        elif s:
+        if ours and own["kind"] == s2:
+            own["id"] = own["id"] or P.define(own["name"], {"kind": s2}, "import " + os.path.basename(a.file))
+            P.notes = [n for n in P.notes if not n.startswith("status: ")]  # said below, with how many
+            f["word"] = own["id"]
+        elif s and (s2 not in m.STATUS or own and (ours or r.get("kind"))):  # a finished task in "In review" is done, and keeps the word as text
             x_("Status", r["status"])
         if f.get("status") == "todo":
             del f["status"]
@@ -587,7 +649,16 @@ def run(m, P, a):
             print("  " + m.project_line(P, F, p))
     for n in P.notes:
         print("  " + n)
-    odd = sorted({r["status"] for r in rows if r.get("status") and m.ALIAS.get(m.fold(r["status"]), ABROAD.get(m.fold(r["status"]), m.fold(r["status"]))) not in m.STATUS and m.fold(r["status"]) not in DONE}, key=str)
+    said = lambda o: "'%s' as %s (%s%s)" % (o["name"], m.SAY[o["kind"]].lower(), m.many(o["n"], "task"), ": " + o["doubt"] if o["doubt"] else "")
+    kept, left = [o for o in theirs.values() if o["new"] and o["id"]], [o for o in theirs.values() if not o["id"] and not o["new"] and len(o["name"]) <= 60]
+    if kept:
+        print("  their statuses kept as yours: %s. If one is wrong: undo, then --kind \"%s=waiting\"" % ("; ".join(map(said, kept)), kept[0]["name"]))
+    if left and not a.statuses and len(left) <= 40 and new:
+        print("  their own statuses can come along as yours. --statuses would keep %s. To put one right: --kind \"%s=waiting\"" % ("; ".join(map(said, left)), left[0]["name"]))
+    steps = {str(r["section"]) for r in rows if r.get("section")} if kind == "Asana" and new and not any(r.get("status") for r in rows) else set()
+    if len(steps) > 1 and 2 * sum(bool(plain_status(m, x)) or not guess_kind(m, x)[1] for x in steps) > len(steps):
+        print("  the sections (%s) look like steps. To make them statuses: --map \"Section/Column=status\" --statuses" % ", ".join(sorted(steps)[:6]))
+    odd = [] if a.statuses or kept else sorted({r["status"] for r in rows if r.get("status") and not r.get("kind") and m.ALIAS.get(m.fold(r["status"]), ABROAD.get(m.fold(r["status"]), m.fold(r["status"]))) not in m.STATUS and m.fold(r["status"]) not in DONE}, key=str)
     if odd and kind != "Trello":
         print("  statuses I didn't recognise, kept as text and counted as to do: " + ", ".join(odd[:12]))
     if unsure:
