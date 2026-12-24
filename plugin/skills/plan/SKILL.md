@@ -9,7 +9,7 @@ description: >
 
 # Plan
 
-`T` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>`. It is the only thing that writes. Never edit `log/` by hand.
+`T` below is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>` (`python` where there is no `python3`, as on Windows). It is the only thing that writes. Never edit `log/` by hand.
 
 **Find the plan first:** a folder holding `log/` and `TARRY.md`, here, in a `plan` subfolder, or in a folder the user connected. None? It may live on a page: look among their artifacts and use tarry:live
 to bring it here, and send it back when you are done. If the folder is a git repository, pull before and commit and push after. Read `TARRY.md` once: it says how they work and what you may change alone.

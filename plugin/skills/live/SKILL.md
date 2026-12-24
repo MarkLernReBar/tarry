@@ -10,7 +10,7 @@ description: >
 
 The page is a private Claude artifact with its own database, holding the same log as a plan folder. Everyone who opens it sees changes as they happen. For many teams the page is the plan, and no folder is kept.
 
-`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>`. Tool names differ a little between sessions. If there is no way here to publish an artifact with a database, say so, and use `T view` for a picture instead.
+`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>` (`python` where there is no `python3`, as on Windows). Tool names differ a little between sessions. If there is no way here to publish an artifact with a database, say so, and use `T view` for a picture instead.
 
 ## Create it, once
 

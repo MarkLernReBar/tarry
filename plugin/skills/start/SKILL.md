@@ -17,7 +17,7 @@ The aim: within one reply they see their own project laid out, and learn somethi
    - A supplier's or an authority's turnaround ("the printer needs 3 weeks") is `lead=3w`, not `days`: it passes whether or not your team works.
    - Dates somebody promised go in `due`. Don't give every task a due date: the forecast places them.
    - Sizes: use theirs. Where they gave none, put in your own guess so there is a forecast at all, and mark each with a note, "Size is Claude's guess". This is the one place where you guess before asking.
-3. **Write it** to a folder that lasts: one they connected or are working in, as `plan/`. `T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <folder>`:
+3. **Write it** to a folder that lasts: one they connected or are working in, as `plan/`. `T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <folder>` (`python` where there is no `python3`, as on Windows):
    `T init --name "<Team>" --person "Priya Nair <priya@acme.com>" --person ... --tz America/New_York`, then one `batch` as in `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`. Add public holidays that fall inside the plan only if you know where they are.
 4. **Look before you talk:** `T check`, `T why "<project>"`, `T load`. Fix what is your mistake.
 5. **Show it.** In this order, short:

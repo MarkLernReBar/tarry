@@ -8,7 +8,7 @@ description: >
 
 # Status
 
-`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>`. If the plan lives on a page, bring it down first (tarry:live).
+`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>` (`python` where there is no `python3`, as on Windows). If the plan lives on a page, bring it down first (tarry:live).
 
 ## My day
 

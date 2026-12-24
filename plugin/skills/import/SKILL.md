@@ -7,7 +7,7 @@ description: >
 
 # Import
 
-`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>`. No plan yet: `T init --name "<Team>"` first.
+`T` is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/tarry.py" <command> --dir <plan folder>` (`python` where there is no `python3`, as on Windows). No plan yet: `T init --name "<Team>"` first.
 
 ## Get the export
 

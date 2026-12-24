@@ -52,7 +52,7 @@ It works on made-up projects, by the author's tests and by a Claude that had nev
 - **A file exported from a real account.** The import follows the headers those tools write, tested with made-up rows. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
 - **Two people on the live page from two accounts.** Tested with two copies of the page passing each other's changes.
 - **The box on the page** where you say what changed, with Claude answering for real, and a status note running on a schedule by itself.
-- **Windows.**
+- **A whole session on Windows.** The scripts pass every test on Windows, macOS and Linux, but nobody has used it with Claude on Windows yet.
 
 If something breaks, [open an issue](https://github.com/MarkLernReBar/tarry/issues) with what you said and what came back. Leave out anything private.
 
