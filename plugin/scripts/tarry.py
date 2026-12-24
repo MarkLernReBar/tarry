@@ -2611,13 +2611,14 @@ def cmd_view(P, a):
     S, events = P.S, P.events
     if a.project:
         p = P.find(a.project, ("project",))["id"]
-        keep = {p, "plan"} | {t["id"] for t in S.values() if t["k"] == "task" and t["f"].get("project") == p}
-        mine, todo = set(keep), [] if a.outside else [t["id"] for t in tasks_of(S, p)]
-        while todo:  # and all that its dates rest on, in other projects too, or the page would work out other dates
+        after, kids, _ = waits(S)
+        keep, todo = {p, "plan"}, [t["id"] for t in S.values() if t["k"] == "task" and t["f"].get("project") == p]
+        mine = {p, "plan", *todo}
+        while todo:  # with all that its dates rest on, elsewhere too, or the page would work out other dates
             i = todo.pop()
-            new = {x for x in (S[i]["f"].get("after") or []) + [S[i]["f"].get("parent")] + [k["id"] for k in parts_of(P.S, i)] if x in S and S[x]["k"] == "task" and not S[x]["f"].get("deleted")} - keep
-            keep |= new
-            todo += new
+            if i not in keep:
+                keep.add(i)
+                todo += [x for x in [*after.get(i, ()), *kids.get(i, ()), S[i]["f"].get("parent")] if x in after]
         keep |= {x for i in list(keep) if i in S for x in [S[i]["f"].get("owner")] + [w for w, _ in S[i]["f"].get("with") or ()] + (S[i]["f"].get("after") or []) if x} | {n["id"] for n in S.values() if n["k"] == "note" and n["f"].get("on") in mine}
         S = {i: x for i, x in S.items() if i in keep}
     # the present state only: what was deleted or overwritten isn't in a file you send to someone
@@ -2626,15 +2627,15 @@ def cmd_view(P, a):
     if a.outside:
         if not a.project:
             raise Stop("--outside is for one project: view \"Its name\" --outside")
-        show_ = {"plan": ("tz", "week", "holidays"), "project": ("name", "due", "status"), "task": ("title", "project", "section", "status", "due", "parent", "after", "done_at")}
+        show_ = {"plan": ("tz", "week", "holidays"), "project": ("name", "due", "status"), "task": ("title", "project", "status", "due", "parent", "after", "done_at")}
         F = forecast(P.S, P.today)
-        events = [dict(e, w="v", f=dict({k: v for k, v in e["f"].items() if k in show_[e["k"]] or (k == "days" and v == 0)}, **({"name": label(P.S[a_id])} if e["k"] == "plan" else {}))) for a_id in [p] for e in events if e["k"] in show_ and (e["k"] != "task" or e["f"].get("project") == p)]
+        events = [dict(e, w="v", t="%sT00:00:00.000000Z" % iso(P.today), f=dict({k: v for k, v in e["f"].items() if k in show_[e["k"]] or (k == "days" and v == 0)}, **({"name": label(P.S[a_id])} if e["k"] == "plan" else {}))) for a_id in [p] for e in events if e["k"] in show_ and (e["k"] != "task" or e["f"].get("project") == p)]
         there = {e["id"] for e in events}
         for e in events:
             if e["f"].get("after"):
                 e["f"]["after"] = [x for x in e["f"]["after"] if x in there]
         told = lambda k, v: v if k[:2] not in ("by", "at") or v in there else None  # how long a gap is stays inside, like the sizes
-        more = {"F": [[i, {k: told(k, v) if k[:3] != "gap" else re.sub("[+-].*", "", v) for k, v in r.items() if k != "eff"}] for i, r in F.items() if i in there]}
+        more = {"F": [[i, {k: told(k, v) if k[:3] != "gap" else re.sub("[+-].*", "", v) for k, v in dict(r, soon=r["f"], by_soon=None, at_soon=None, gap_soon="", why="").items() if k not in ("eff", "est")}] for i, r in F.items() if i in there]}  # nor how soon it could be done, which is the room we keep
     j = json.dumps(dict(more, events=events, today=iso(P.today)), ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     h = read("index.html").replace('<link rel="stylesheet" href="look.css" />', "<style>" + read("look.css") + "</style>").replace('<script src="core.js"></script>', "<script>window.TARRY_VIEW=" + j + "</script><script>" + read("core.js") + "</script>")
     out = a.out or os.path.join(P.root, "out", "plan.html")

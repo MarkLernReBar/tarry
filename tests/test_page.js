@@ -28,7 +28,7 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   assert.equal((await state(p)).get(id('Copy')).f.days, 5)
   // say it in words: shown first, then saved
   await p.fill('#say', 'Tom is off for two weeks from the 11th'); await p.press('#say', 'Enter'); await p.waitForSelector('#out .go')
-  assert.match(await p.textContent('#out'), /Tom Adeyemi, away 2027-01-11 to 2027-01-22.*Site lands Wed Feb 3, 5 days after its promise/s)
+  assert.match(await p.textContent('#out'), /Site lands Wed Feb 3, 5 days after its promise.*Tom Adeyemi, away 2027-01-11 to 2027-01-22/s)
   const before = await p.evaluate(() => fake.logs.size)
   await p.click('#out .go'); await p.waitForTimeout(100)
   assert.equal(await p.evaluate(() => fake.logs.size), before + 1)

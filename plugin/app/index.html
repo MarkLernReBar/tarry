@@ -91,7 +91,7 @@
       .bar.group.over { background: var(--ember); }
       .bar.held { cursor: grabbing; transition: none; box-shadow: 0 0 0 2px var(--ink); }
       @media (pointer: coarse) { .bar::after { content: ''; position: absolute; inset: -12px 0; } } /* as high as its row, for a finger */
-      .bar u { position: absolute; right: -6px; top: -6px; bottom: -6px; width: 16px; cursor: ew-resize; }
+      .bar u { position: absolute; right: -6px; top: -6px; bottom: -6px; width: min(16px, 6px + 40%); cursor: ew-resize; }
       .bar s { position: absolute; left: 100%; top: 0; margin-left: 9px; padding: 0 4px; background: var(--raise); text-decoration: none; font-size: 13px; line-height: 20px; white-space: nowrap; color: var(--dim); pointer-events: none; }
       .bar.done s { display: none; }
       .ghost { border: 1.5px dashed var(--edge); opacity: 0.7; }
@@ -128,7 +128,7 @@
       #out #effect p { margin-bottom: 4px; }
       #out #effect p:not(.big, .mv) { color: var(--mist); font-size: 15px; }
       #out .note { border-left: 2px solid var(--mist); padding-left: 10px; margin-top: 10px; font-size: 15px; }
-      #out .do { grid-column: 2; grid-row: 1 / span 9; white-space: nowrap; }
+      #out .do { grid-column: 2; grid-row: 1 / span 9; white-space: nowrap; position: sticky; bottom: 0; } /* in reach, however long the list */
       #out .do .btn { margin: 0 0 0 8px; }
 
       /* board */
@@ -179,7 +179,7 @@
       #go { width: 44px; height: 44px; border-radius: 8px; background: var(--night2); text-align: center; font-size: 19px; }
       #out { max-height: 46vh; overflow-y: auto; padding: 16px 18px 6px; border-bottom: 1px solid var(--seam); }
       #out p { margin: 0 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-      #out ul { margin: 0 0 10px; padding-left: 18px; color: var(--mist); }
+      #out ul { margin: 8px 0 10px; padding-left: 18px; color: var(--mist); }
       #out .mv { color: #ffb48f; }
       .btn { display: inline-block; border-radius: 8px; padding: 10px 16px; min-height: 44px; margin: 0 8px 10px 0; border: 1px solid var(--seam); }
       .btn.go { background: var(--ember); color: #1c0d05; border-color: var(--ember); font-weight: 600; }
@@ -193,7 +193,7 @@
       @media (max-width: 1000px) { .band { background-size: 210px auto; } .band h1 { padding-right: 230px; } }
       @media (max-width: 760px) {
         .whatif #out { display: block; }
-        #out .do { display: flex; gap: 8px; margin-top: 14px; }
+        #out .do { display: flex; gap: 8px; margin: 4px 0 -14px; padding: 10px 0 14px; bottom: -14px; background: var(--night); }
         #out .do .btn { flex: 1; margin: 0; text-align: center; }
         .top, .band, main > * { padding-inline: 16px; }
         nav { padding-inline: 6px; }
@@ -263,7 +263,8 @@
         const tied = (t, d) => short(S.get(d)) + (t.f['gap:' + d] ? ' ' + H.gapShort(t.f['gap:' + d]) : '') // what it waits for, with the gap if there is one
         const proj = (t) => { const p = S.get(t.f.project); return p && !p.f.deleted ? p : null }
         const shown = (t) => !only || t.f.project === only
-        const writer = () => (H.person(S, me) ? label(S.get(me)).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page' : 'page')
+        const slug = (p) => label(p).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), writer = () => (H.person(S, me) && slug(S.get(me))) || 'page'
+        const signed = (w) => { const p = H.live(S, 'person').filter((x) => slug(x) === w); return p.length === 1 ? label(p[0]) : w }
         const canEdit = () => !V && !!db
 
         function localDay() {
@@ -332,7 +333,7 @@
             await turn
             const hurt = failed.find((x) => x.c.events.some((e) => c.events.some((v) => v.id === e.id)))
             if (hurt) throw hurt.e
-            await send(() => db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) }))
+            await send(() => db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) })).catch((e) => { if (!events.some((x) => x.tx === c.tx)) throw e }) // it got there, and only the answer was lost
             learn(c.events)
             pending = pending.filter((p) => p !== c.events)
             clearTimeout(slow)
@@ -397,6 +398,11 @@
             for (const [i] of old) { await send(() => db.doc('log/' + i).delete()); loose.delete(i) }
           } catch {} finally { tidying = false } // left half done, nothing is lost and the next save tries again
         }
+        /* The room before a promise, so that it adds up with the day beside it. y is what H.spare says: it counts from the earliest the work could be done. */
+        function roomSays(S1, end, due, y) {
+          const n = H.calendar(S1).count(end + 1, due)
+          return 'with ' + (y === n || n > 0 ? (n > 0 ? many(n, 'working day') : 'nothing') + ' to spare' : many(y, 'working day') + ' to spare') + (y === n ? '' : n > 0 ? ' (' + y + ' if everything is done as early as it can be)' : ' if everything is done as early as it can be')
+        }
         /* What a change would do, next to what is saved. Big: it breaks a promise that held, or moves three other tasks or more. */
         function tell(S1, F1, own = []) {
           const r = H.ripple(S0, F0, S1, F1), late = [], lines = []
@@ -404,7 +410,7 @@
             const n = short(S1.get(p.id)), was = S0.get(p.id), held = H.num(was.f.due), over = p.due !== null && p.to > p.due && !p.kept, broke = over && held !== null && (p.from <= held || !!H.kept(S0, F0, was))
             if (broke) late.push(H.projectEnd(S1, F1, p.id)[1])
             const text = p.due === null ? n + ' lands ' + nice(p.to) + ' instead of ' + nice(p.from) : over ? n + ' lands ' + nice(p.to) + ', ' + many(p.to - p.due, 'day') + ' after its promise'
-              : n + ' still makes ' + nice(p.due) + ', ' + (p.spare > 0 ? 'with ' + many(p.spare, 'working day') + ' to spare' : 'with nothing to spare')
+              : n + ' still makes ' + nice(p.due) + ', ' + roomSays(S1, p.to, p.due, p.spare)
             broke ? lines.unshift(text) : lines.push(text)
           }
           const broken = H.live(S1, 'task').filter((t) => F1.get(t.id).late && F0.has(t.id) && S0.get(t.id).f.due && !F0.get(t.id).late && st(t) !== 'done'), others = r.moved.filter((q) => !own.includes(q.id))
@@ -422,7 +428,7 @@
             if (!c.events.length) return true
             const m = tell(c.S, H.forecast(c.S, today), c.events.map((e) => e.id))
             if (!note && (trial || wait || (m.big && !fact))) ask(c, said)
-            else store(c, (!note && m.lines[0]) || said || 'Saved')
+            else store(c, (!note && m.lines[0] && 'Saved. ' + m.lines[0]) || said || 'Saved')
             return true
           } catch (e) {
             if (!(e instanceof H.Stop)) throw e
@@ -452,7 +458,7 @@
         }
         /* Lays the waiting change over the plan as it is now: one entry for each thing, only what differs, and nothing for what somebody has deleted. */
         function refit() {
-          const by = new Map(), t = H.stamp(saved()), gone = [], cut = []
+          const by = new Map(), t = H.stamp(saved(), trial.es), gone = [], cut = []
           for (const e of trial.es) by.has(e.id) ? Object.assign(by.get(e.id).f, e.f) : by.set(e.id, { ...e, f: { ...e.f } })
           for (const [i, e] of by) {
             const x = S0.get(i)
@@ -488,7 +494,7 @@
         const effect = () => tell(S, F, trial.es.map((e) => e.id))
         function keepIt() {
           if (!trial) return
-          const c = { tx: trial.tx, events: trial.es }, said = effect().lines[0] || trial.said || 'Saved', old = trial
+          const t = H.stamp(saved(), trial.es), c = { tx: trial.tx, events: trial.es.map((e) => ({ ...e, t })) }, said = effect().lines[0] ? 'Saved. ' + effect().lines[0] : trial.said || 'Saved', old = trial
           trial = talk = null
           store(c, said)
           home(old)
@@ -507,8 +513,9 @@
         function home(old) { if (open) $('sheet').querySelector('.x').focus({ preventScroll: true }); else if (old.from) focusRow(old.from); else if (old.before !== undefined) $('say').focus({ preventScroll: true }) }
         function card() {
           const m = effect(), es = trial.es
-          return [trial.aside ? el('p', {}, trial.aside) : '', el('p', { class: 'st' }, 'Not saved yet', es.length === 1 && !trial.say ? el('span', {}, describe(es[0], S)) : ''), trial.say ? el('p', {}, trial.say) : '', es.length === 1 && !trial.say ? '' : el('ul', {}, es.slice(0, 30).map((e) => el('li', {}, describe(e, S))), es.length > 30 ? el('li', {}, 'and ' + (es.length - 30) + ' more') : ''),
-            el('div', { id: 'effect' }, told(m, 'No other dates move')), trial.note ? el('p', { class: 'note' }, trial.note) : '', el('div', { class: 'do' }, el('button', { class: 'btn go', 'aria-describedby': 'effect', onclick: keepIt }, 'Save'), el('button', { class: 'btn', onclick: putBack }, 'Put it back'))]
+          return [trial.aside ? el('p', {}, trial.aside) : '', el('p', { class: 'st' }, 'Not saved yet', es.length === 1 && !trial.say ? el('span', {}, describe(es[0], S)) : ''), trial.say ? el('p', {}, trial.say) : '', el('div', { id: 'effect' }, told(m, 'No other dates move')), trial.note ? el('p', { class: 'note' }, trial.note) : '',
+            es.length === 1 && !trial.say ? '' : el('ul', {}, es.slice(0, 30).map((e) => el('li', {}, describe(e, S))), es.length > 30 ? el('li', {}, 'and ' + (es.length - 30) + ' more') : ''), // what it does comes first, however long the list
+            el('div', { class: 'do' }, el('button', { class: 'btn go', 'aria-describedby': 'effect', onclick: keepIt }, 'Save'), el('button', { class: 'btn', onclick: putBack }, 'Put it back'))]
         }
         function showCard() {
           const out = $('out'), had = out.contains(document.activeElement) && document.activeElement.className, y = out.scrollTop
@@ -572,7 +579,7 @@
             s = (late.length > 1 ? short(x.p) + ', by ' + many(x.end[0] - x.due, 'day') + ', rests on ' : 'It rests on ') + path(c) + '.'
           } else {
             const x = all.filter((x) => x.spare !== null).sort((a, b) => a.spare - b.spare)[0]
-            if (x) s = sent ? 'Promised for ' + nice(x.due) + '. As of ' + fmt.format(today * 864e5) + '.' : 'Tightest: ' + short(x.p) + ', promised ' + nice(x.due) + ', ' + (x.spare > 0 ? 'with ' + many(x.spare, 'working day') + ' to spare.' : 'with nothing to spare.')
+            if (x) s = sent ? 'Promised for ' + nice(x.due) + '. As of ' + fmt.format(today * 864e5) + '.' : 'Tightest: ' + short(x.p) + ', promised ' + nice(x.due) + ', ' + roomSays(S, x.end[0], x.due, x.spare) + '.'
             else h = all.length === 1 ? short(all[0].p) + ' lands ' + nice(all[0].end[0]) : 'Nothing here has been promised a date'
           }
           const m = sent && all.length === 1 && H.promise(S, F, all[0].p) // what someone outside was promised, not the last thing on our list
@@ -788,9 +795,10 @@
               if (m) {
                 const o = S0.get(i), b = F0.get(i)
                 if (trial && o && r.s + m === b.s) { set = { start: o.f.start || null }; if (o.f.days === undefined && r.f - r.s === b.f - b.s) set.days = null } // carried back to where it was
-                else { set = { start: H.iso(Math.max(today, cal.step(Math.max(today, r.s + m), who, m < 0 ? -1 : 1))) }; if (t.f.days === undefined) set.days = Math.max(1, cal.count(r.s, r.f, who)) }
+                else { set = { start: H.iso(Math.max(today, cal.step(Math.max(today, r.s + m), who, m < 0 ? -1 : 1))) }; if (t.f.days === undefined && !t.f.lead) set.days = Math.max(1, cal.count(r.s, r.f, who)) }
               }
-              if (z) { const from = doing ? Math.max(today, r.s) : r.s; set = { ...set, [doing ? 'left' : 'days']: Math.max(1, cal.count(from, Math.max(from, r.f + z), who)) } }
+              if (z && t.f.lead && t.f.left === undefined) set = { ...set, lead: Math.max(1, r.f + z - r.s + 1) } // time by the calendar
+              else if (z) { const from = doing ? Math.max(today, r.s) : r.s; set = { ...set, [doing ? 'left' : 'days']: Math.max(1, cal.count(from, Math.max(from, r.f + z), who)) } }
               want = true
               next()
             }
@@ -944,7 +952,7 @@
           const L = H.loads(S, F, today, 6), later = H.anytime(S, F), top = Math.max(6, ...[...L.values()].flat().map((w) => Math.max(w.work, w.room))), r1 = (n) => String(Math.round(n * 10) / 10)
           if (!L.size) return [el('p', { class: 'dim' }, 'Nobody is in this plan yet.' + (canEdit() ? ' Say who works on it in the box below, and what each of them does.' : ''))]
           return [el('p', { class: 'dim', style: { margin: '0 auto 8px' } }, 'Days of work each week against the days that person is there. The dashed line is what fits. A task with no size counts as one day.'),
-            el('div', {}, [...L].map(([i, ws]) => { const p = S.get(i), over = ws.find((w) => w.work > w.room + 0.5); return el('section', { class: 'who' }, el('div', {}, el('b', { style: { fontWeight: 550 } }, label(p)), el('div', { class: over ? 'late' : 'dim', style: { fontSize: '14px' } }, over ? r1(over.work - over.room) + ' days too much, ' + (over.week <= today ? 'this week' : 'week of ' + fmt.format(over.week * 864e5).replace(/^\w+, /, '')) : p.f.role || 'fits'), later.has(i) ? el('div', { class: 'dim', style: { fontSize: '14px' }, title: later.get(i).tasks.map((t) => label(S.get(t))).join('\n') }, 'and ' + many(Number(r1(later.get(i).work)), 'day') + ' of work with no date') : ''),
+            el('div', {}, [...L].map(([i, ws]) => { const p = S.get(i), over = ws.find((w) => w.work > w.room + 0.5); return el('section', { class: 'who' }, el('div', {}, el('b', { style: { fontWeight: 550 } }, label(p)), el('div', { class: over ? 'late' : 'dim', style: { fontSize: '14px' } }, over ? many(Number(r1(over.work - over.room)), 'day') + ' too much, ' + (over.week <= today ? 'this week' : 'week of ' + fmt.format(over.week * 864e5).replace(/^\w+, /, '')) : p.f.role || 'fits'), later.has(i) ? el('div', { class: 'dim', style: { fontSize: '14px' }, title: later.get(i).tasks.map((t) => label(S.get(t))).join('\n') }, 'and ' + many(Number(r1(later.get(i).work)), 'day') + ' of work with no date') : ''),
               el('div', { class: 'weeks' }, ws.map((w) => el('div', { class: 'wk', title: w.tasks.map((t) => label(S.get(t))).join('\n') }, el('div', {}, el('i', { class: w.work > w.room + 0.5 ? 'x' : null, style: { height: (w.work / top) * 100 + '%' } }), el('u', { style: { bottom: (w.room / top) * 100 + '%' } })), r1(w.work) + ' of ' + w.room, el('br'), fmt.format(w.week * 864e5).replace(/^\w+, /, ''))))) }))]
         }
 
@@ -984,8 +992,7 @@
           }
           const add = field(el('select', { 'aria-label': 'Add something it waits for' }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : '')))), (v) => v && set('after', [...waitsFor(), v]))
           const title = field(el('textarea', { class: 't', rows: 1, dir: 'auto', disabled: !ed, 'aria-label': 'Title', value: H.label(t) }), (v) => v.trim() && set('title', v.trim().replace(/\s*\n\s*/g, ' ')))
-          const draft = keep.get('note-' + i), note = field(el('textarea', { placeholder: 'Write a note', 'aria-label': 'Write a note', value: draft || '', oninput: (e) => keep.set('note-' + i, e.target.value) }), (v) => { keep.set('note-' + i, ''); if (v.trim()) act([{ do: 'note', on: i, text: v.trim() }], 'Noted') })
-          note.was = ''
+          const draft = keep.get('note-' + i), jot = (v) => { note.sent = true; keep.set('note-' + i, ''); if (v.trim()) act([{ do: 'note', on: i, text: v.trim() }], 'Noted') }, note = field(el('textarea', { placeholder: 'Write a note', 'aria-label': 'Write a note', value: draft || '', oninput: (e) => keep.set('note-' + i, e.target.value) }), jot)
           box.setAttribute('aria-label', label(t))
           fill(box, el('button', { class: 'x', 'aria-label': 'Close', onclick: shut }, '\u00d7'), title, el('div', { class: 'dim' }, [proj(t) ? label(proj(t)) : 'No project', f.section].filter(Boolean).join(', ')),
             st(t) !== 'done' && r.dated ? el('div', { class: 'say' }, el('span', { class: r.late ? 'late' : null }, (r.s === r.f || st(t) === 'doing' ? 'Lands ' + nice(r.f) : upper(nice(r.s)) + ' to ' + nice(r.f)) + (r.late ? ', promised ' + nice(H.num(f.due)) : '')), chain.length ? el('div', { class: 'dim', style: { marginTop: '4px' } }, 'Rests on ' + path(chain)) : '') : '',
@@ -994,8 +1001,8 @@
               st(t) === 'waiting' ? [fld('Waiting on', inp('waiting_on', 'text')), fld('Expected', inp('until', 'date'))] : fld('Not before', inp('start', 'date')), fld('Priority', sel('prio', [['', 'Normal'], ['high', 'High'], ['low', 'Low']]))), H.absent(S, F, t, today).map(([p, n, m]) => el('p', { class: 'dim' }, label(S.get(p)) + ' is there for ' + (n || 'none') + ' of its ' + many(m, 'day') + '. The date doesn\'t move for it.')),
             (f.after || []).some(ok) || ed ? el('h3', {}, 'Waits for') : '', el('ul', {}, (f.after || []).filter(ok).map((j) => el('li', {}, el('span', { style: { flex: '1 1 0', minWidth: 0 } }, link(j), f['gap:' + j] ? el('small', { class: 'dim', style: { display: 'block' } }, 'can start ' + H.gapSays(f['gap:' + j], 'it')) : ''), el('span', { style: { whiteSpace: 'nowrap' } }, when(S.get(j)), ed ? el('button', { 'aria-label': 'Gap after ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: (e) => { const li = e.currentTarget.closest('li'); if (li.querySelector('form')) li.querySelector('form').remove(); else gap(li, j) } }, 'gap') : '', ed ? el('button', { 'aria-label': 'Stop waiting for ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: () => set('after', waitsFor().filter((x) => x.split(' ')[0] !== j)) }, 'remove') : '')))), ed ? add : '',
             holds.length ? [el('h3', {}, 'Holds up'), el('ul', {}, holds.map((x) => el('li', {}, link(x.id), when(x))))] : '', parts.length ? [el('h3', {}, 'Parts'), el('ul', {}, parts.map((x) => el('li', {}, link(x.id), when(x))))] : '',
-            el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { dir: 'auto', style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || first(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
-            ed ? [note, el('button', { class: 'link', style: { display: 'block' } }, 'Add note')] : '', // leaving the field is what saves it
+            el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { dir: 'auto', style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || signed(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
+            ed ? [note, el('button', { class: 'link', style: { display: 'block' }, onclick: () => { if (!note.sent && note.value.trim()) { jot(note.value); sheet(i) } } }, 'Add note')] : '', // leaving the field saves what was typed in it; the button also what was there before, from a page that was closed
             Object.keys(f).filter((k) => k.startsWith('x:')).map((k) => el('p', { class: 'dim' }, k.slice(2) + ': ' + f[k])),
             ed ? el('button', { class: 'link dim', style: { marginTop: '22px' }, onclick: () => { shut(); act([{ do: 'delete', ref: i }], 'Deleted: ' + label(t)) } }, 'Delete this task') : '')
           box.hidden = false
@@ -1148,6 +1155,7 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
             let fresh = 0
             if (name === 'log') for (const i of [...loose.keys()]) if (!snap.metadata || !snap.metadata.fromCache) loose.delete(i)
             for (const d of snap.docs) {
+              if (d.metadata && d.metadata.hasPendingWrites) continue // our own, on its way and not saved yet
               let es
               try { es = JSON.parse(d.data().j) } catch { continue }
               if (!Array.isArray(es)) continue
@@ -1165,6 +1173,7 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
             ready = true
             const have = new Set(events.map((e) => e.tx)), opened = !take.drawn && history.state && history.state.sheet
             pending = pending.filter((p) => !have.has(p[0].tx))
+            if (failed.some((f) => have.has(f.c.tx))) { failed = failed.filter((f) => !have.has(f.c.tx)); if (!failed.length) $('toast').hidden = true } // saved after all
             const m = trial && JSON.stringify(effect().lines)
             rebuild()
             if (trial) news(m)
