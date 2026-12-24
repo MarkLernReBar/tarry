@@ -3,7 +3,7 @@ name: plan
 description: >
   Works a Tarry project plan day to day: adds and changes tasks, records what happened, says what a delay moves, answers
   "when will it be done" and "why", balances who has too much, tries what-ifs, undoes mistakes. Use when the user says "add a task",
-  "that slipped a week", "Tom is off next week", "I finished the copy", "what if we lose Sam", "why is launch late", "who is overloaded",
+  "that slipped a week", "Tom is off next week", "I finished the copy", "what if we lose Sam", "why is launch late", "who is overloaded", "Sam is swamped, sort it out",
   "here are the notes from the project meeting", or names a task in a plan that has a log folder and a TARRY.md. No plan yet: tarry:start.
 ---
 
@@ -68,6 +68,12 @@ Every write prints `RIPPLE` lines: which projects land on another day, what else
 
 If a promise breaks, offer the way back, tested and not guessed. Run `why <project>`: only the tasks it lists can bring the date in. If it says a task only *sits at its promised date*, ask whether it must wait that long: that is often the cheapest fix. Then try two or three changes with `--dry-run` (split the task, give it to someone with room in `load`, drop a link that isn't real, start something sooner) and say what each one buys. Changing the promise is also an option, and it is theirs to choose.
 
+**"Sam is swamped, sort it out":** `level Sam`, or `level` for everyone. The forecast lets one person's tasks run side by side, so its dates look fine while the week doesn't fit; `level` looks for the fewest starts to move so that it does. It saves nothing. Say it as an order: "Do Checkout first and start Search on 25 January; every promise holds."
+- If they asked you to sort it out and no promise breaks, run it again with `--apply`: it sets those starts in one change, and one `undo` takes them back. If they only asked who has too much, show it and offer.
+- *It can't be done without breaking a promise*: say which days don't fit, then the ways it lists. Which promise breaks is theirs to choose. `--even-late --apply` does the first way; for another, `set` the starts it names.
+- *OR give ... to Ana* or *OR split*: a suggestion, tested for room and dates only. You don't know who can do what, so ask. On a yes, `set "<task>" owner=Ana`, and the starts it names with it.
+- *BUT ...*: days inside a week that don't fit in any order. Pass it on; no start fixes it.
+
 **"What if"** is always `--dry-run`, and you say that nothing was saved.
 
 ## Read
@@ -78,6 +84,7 @@ If a promise breaks, offer the way back, tested and not guessed. Run `why <proje
 | What to do now, for one person or all | `today [name]` |
 | Why a date is what it is | `why <task or project>` |
 | Who has too much, by week | `load` |
+| A way out of it | `level [name]` |
 | Everything about one thing | `get <name or id>` |
 | Search | `find <words>` |
 | What would make the forecast wrong | `check` |
