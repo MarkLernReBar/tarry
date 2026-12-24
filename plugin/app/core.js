@@ -356,11 +356,11 @@
     for (const t of openIn(S, F, pid)) if (!best || F.get(t.id).f > F.get(best).f || (F.get(t.id).f === F.get(best).f && (F.get(t.id).late || !F.get(best).late))) best = t.id
     return [best ? F.get(best).f : null, best]
   }
-  /* Everything that waits for a task, however far on. A heading waits for what its parts wait for. */
+  /* Everything that comes after a task, however far on. A heading waits for what its parts wait for. An overlap may come before it, so that isn't after it. */
   function behind(S, i) {
     const back = S.once('back', () => {
-      const { T, after, kids } = waits(S), out = new Map()
-      for (const [j, xs] of after) for (const d of ['days', 'left', 'lead'].some((k) => own(T.get(j).f, k)) ? xs : [...xs, ...(kids.get(j) || [])]) out.has(d) ? out.get(d).push(j) : out.set(d, [j])
+      const { T, after, kids, gaps } = waits(S), out = new Map(), whole = (j, d) => !gaps.has(j) || gaps.get(j).get(d).some((g) => gapOf(g)[1] >= 0)
+      for (const [j, all] of after) { const xs = all.filter((d) => whole(j, d)); for (const d of ['days', 'left', 'lead'].some((k) => own(T.get(j).f, k)) ? xs : [...xs, ...(kids.get(j) || [])]) out.has(d) ? out.get(d).push(j) : out.set(d, [j]) }
       return out
     })
     const seen = new Set(), todo = [i]
@@ -547,6 +547,17 @@
     }
     return false
   }
+  /* The same for a task and everything that is part of it: what a heading waits for, its parts wait for. */
+  function knot(S, i) {
+    const seen = new Set(), todo = [i]
+    while (todo.length) {
+      const j = todo.pop()
+      if (loop(S, j)) return true
+      seen.add(j)
+      for (const k of partsOf(S, j)) if (!seen.has(k.id)) todo.push(k.id)
+    }
+    return false
+  }
   /* A repeating task's first id, and which time round this one is. */
   function turn(i) {
     const m = /^([^]+)~(\d{1,9})$/.exec(i)
@@ -730,7 +741,7 @@
           }
         }
       } else throw new Stop('Unknown step: ' + op.do)
-      if (id && S.get(id).k === 'task' && loop(S, id) && !loop(S0, id)) throw new Stop('Those would wait for each other forever')
+      if (id && S.get(id).k === 'task' && knot(S, id) && !knot(S0, id)) throw new Stop('Those would wait for each other forever')
     }
     const now = stamp(events, made)
     for (const e of made) e.t = now
@@ -753,23 +764,25 @@
   }
   function undo(events, tx, who) {
     const { born, rest } = undone(events, tx)
-    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(rest), made = [], touched = new Map(), nx = newId('tx')
+    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(rest), made = [], touched = new Map(), nx = newId('tx'), edge = [...es].sort(order).pop()
     for (const e of es) touched.has(e.id) ? Object.assign(touched.get(e.id), e.f) : touched.set(e.id, { ...e.f })
     for (const [id, fs] of touched) {
       const x = S.get(id), b = before.get(id), f = {}
       if (!x) continue
-      if (b && own(fs, 'after')) for (const n of [...gapsIn(b.f), ...gapsIn(x.f)]) fs[n] = null // gaps go and come back with their links
+      if (b && own(fs, 'after') && rest.some((e) => e.id === id && own(e.f, 'after') && order(e, edge) > 0)) { // the list was written again since and stands, so its gaps do too
+        for (const n of gapsIn(fs)) if ((x.f.after || []).includes(n.slice(4))) delete fs[n]
+      } else if (b && own(fs, 'after')) for (const n of [...gapsIn(b.f), ...gapsIn(x.f)]) fs[n] = null // gaps go and come back with their links
       if (born.get(id) === tx) { if (!x.f.deleted) f.deleted = true } else
         for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
       if (own(f, 'status') && own(fs, 'word')) f.word = own(b.f, 'word') ? b.f.word : null
       if (Object.keys(f).length) made.push({ t: '', w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
     }
     const t = stamp(events, made), now = made.length ? replay([...events, ...made.map((e) => Object.assign(e, { t }))]) : S
-    for (const e of made) if (e.k === 'task' && loop(now, e.id) && !loop(S, e.id)) throw new Stop('Undoing that would make two tasks wait for each other forever. Take one of the links off first')
+    for (const e of made) if (e.k === 'task' && knot(now, e.id) && !knot(S, e.id)) throw new Stop('Undoing that would make two tasks wait for each other forever. Take one of the links off first')
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, knot, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

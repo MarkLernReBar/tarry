@@ -464,7 +464,7 @@
             if (x ? !Object.keys(e.f).length : e.f.deleted) by.delete(i)
           }
           trial.es = [...by.values()].map((e, n) => ({ ...e, t, n, tx: trial.tx }))
-          const S1 = trial.es.length ? H.replay(all()) : S0, stuck = trial.es.some((e) => e.k === 'task' && H.loop(S1, e.id) && !H.loop(S0, e.id))
+          const S1 = trial.es.length ? H.replay(all()) : S0, stuck = trial.es.some((e) => e.k === 'task' && H.knot(S1, e.id) && !H.knot(S0, e.id))
           if (gone.length || stuck) toast(gone.length ? 'Somebody just deleted ' + gone.join(', ') + ', so that part of your change is gone.' : 'Somebody just linked those tasks the other way round, so your change can\'t be made. Nothing was saved.', null, null, true)
           else if (cut.length) toast('Somebody just took off a link of ' + cut.join(', ') + ', so the gap you gave it is gone too.', null, null, true)
           if (stuck || !trial.es.length) { trial = null; talk = null; return }

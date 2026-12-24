@@ -566,6 +566,19 @@ def loop(S, start):
     return None
 
 
+def knot(S, i):
+    """The same for a task and everything that is part of it: what a heading waits for, its parts wait for."""
+    todo, seen = [i], set()
+    while todo:
+        j = todo.pop()
+        path = loop(S, j)
+        if path:
+            return path
+        seen.add(j)
+        todo += [k["id"] for k in parts_of(S, j) if k["id"] not in seen]
+    return None
+
+
 def looped(S):
     """Tasks that may be in a loop: what is left after taking away, over and over, whatever waits for nothing."""
     after, kids, _ = waits(S)
@@ -591,12 +604,12 @@ def project_end(S, F, pid):
 
 
 def behind(S, i):
-    """Everything that waits for a task, however far on. A heading waits for what its parts wait for."""
+    """Everything that comes after a task, however far on. A heading waits for what its parts wait for. An overlap may come before it, so that isn't after it."""
     def make():
-        after, kids, _ = waits(S)
+        after, kids, gaps = waits(S)
         out = {}
         for j, xs in after.items():
-            for d in xs + ([] if {"days", "left", "lead"} & set(S[j]["f"]) else kids.get(j, [])):
+            for d in [d for d in xs if j not in gaps or any(gap_of(g)[1] >= 0 for g in gaps[j][d])] + ([] if {"days", "left", "lead"} & set(S[j]["f"]) else kids.get(j, [])):
                 out.setdefault(d, []).append(j)
         return out
     back, seen, todo = S.once("back", make), set(), [i]
@@ -615,15 +628,19 @@ def kept(S, F, p):
     return next((t for t in ts if over and t["f"].get("days") == 0 and not t["f"].get("lead") and num(t["f"].get("due")) == due and F[t["id"]]["f"] <= due and over <= behind(S, t["id"])), None)
 
 
+def beyond(S, F, p):
+    """What has no part in a project's promise: the work that comes after the event it is about."""
+    event = kept(S, F, p)
+    return behind(S, event["id"]) if event else set()
+
+
 def spare(S, F, p):
     """Working days between the earliest everything in the project could be finished and the promise. Below zero is late, in plain days."""
     due, xs = num(p["f"].get("due")), [t for t in tasks_of(S, p["id"]) if st(t) != "done" and F[t["id"]]["dated"]]
     if due is None or not xs:
         return None
-    event = kept(S, F, p)
-    if event:  # what comes after it has no part in the promise
-        later = behind(S, event["id"])
-        xs = [t for t in xs if t["id"] not in later]
+    later = beyond(S, F, p)
+    xs = [t for t in xs if t["id"] not in later]
     end = max((F[t["id"]]["soon"] for t in xs), default=due)
     return due - end if end > due else S.once("calendar", lambda: Calendar(S)).count(end + 1, due, None)
 
@@ -1515,10 +1532,10 @@ class Plan:
         else:
             raise Stop("I don't know how to '%s'. Steps are: project, task, person, set, done, note, delete, restore, status." % do)
         x = self.S[i]
-        if x["k"] == "task" and ("after" in x["f"] or "parent" in x["f"]):
-            path = loop(self.S, i)
+        if x["k"] == "task" and ("after" in x["f"] or "parent" in x["f"] or do == "restore"):
+            path = knot(self.S, i)
             was = State(dict(self.S, **{i: S0})) if path and S0 and not S0["f"].get("deleted") else None
-            if path and not (was and loop(was, i)):  # two people can each add half of a circle; the way out must stay open
+            if path and not (was and knot(was, i)):  # two people can each add half of a circle; the way out must stay open
                 raise Stop("Those would wait for each other forever: " + " waits for ".join("'%s'" % label(self.S[p]) for p in path))
         return i
 
@@ -2350,7 +2367,7 @@ def undo(P, tx):
     if not es:
         raise Stop("There is no change %s. `recent` lists them." % tx)
     _, born, rest = undone(P.events, tx)
-    before, touched = replay(rest), {}
+    before, touched, place = replay(rest), {}, lambda e: (e["t"], e["tx"], e["n"])
     for e in es:
         touched.setdefault(e["id"], {}).update(e["f"])
     for i, fs in touched.items():
@@ -2358,7 +2375,9 @@ def undo(P, tx):
         if born[i] == tx:  # it made this, so it goes, whatever was written on it since
             f = {"deleted": True} if not P.S[i]["f"].get("deleted") else {}
         else:
-            if "after" in fs:  # gaps go and come back with their links
+            if "after" in fs and any(e["id"] == i and "after" in e["f"] and place(e) > place(es[-1]) for e in rest):  # the list was written again since and stands, so its gaps do too
+                fs = {n: v for n, v in fs.items() if n[:4] != "gap:" or n[4:] not in (P.S[i]["f"].get("after") or ())}
+            elif "after" in fs:  # gaps go and come back with their links
                 fs = dict(fs, **{n: None for x in (before, P.S) for n in x[i]["f"] if n.startswith("gap:")})
             f = {n: before[i]["f"].get(n) for n in fs if before[i]["f"].get(n) != P.S[i]["f"].get(n)}
             if "status" in f and "word" in fs:
@@ -2366,26 +2385,27 @@ def undo(P, tx):
         if f:
             P.put(k, i, f, "undo " + tx)
     for i in touched:
-        path = loop(P.S, i) if P.S[i]["k"] == "task" else None
-        if path and not loop(P.S0, i):
+        path = knot(P.S, i) if P.S[i]["k"] == "task" else None
+        if path and not knot(P.S0, i):
             raise Stop("Undoing that would make these wait for each other forever: %s. Take one of those links off first." % " waits for ".join("'%s'" % label(P.S[p]) for p in path))
 
 
 def cmd_undo(P, a):
     if not P.events:
         raise Stop("Nothing to undo.")
-    gone, me = undone(P.events)[0], P.writer(P.who)
+    writer = functools.lru_cache(None)(P.writer)  # asked for every line of the log
+    gone, me = undone(P.events)[0], writer(P.who)
     left = [e for e in P.events if e["tx"] not in gone and not str(e.get("src", "")).startswith("undo ")]
-    own = [e["tx"] for e in left if P.writer(e["w"]) == me]
+    own = [e["tx"] for e in left if writer(e["w"]) == me]
     if not a.tx and not own:
-        raise Stop("No change signed '%s' is left to undo.%s" % (me, " The last one is by %s: %s. To take that back: undo %s" % (P.writer(left[-1]["w"]), said(P, [x for x in told(P) if x[0]["tx"] == left[-1]["tx"]], sum(e["tx"] == left[-1]["tx"] for e in left), 1), left[-1]["tx"]) if left else ""))
+        raise Stop("No change signed '%s' is left to undo.%s" % (me, " The last one is by %s: %s. To take that back: undo %s" % (writer(left[-1]["w"]), said(P, [x for x in told(P) if x[0]["tx"] == left[-1]["tx"]], sum(e["tx"] == left[-1]["tx"] for e in left), 1), left[-1]["tx"]) if left else ""))
     tx = a.tx or own[-1]
     undo(P, tx)
     es = [x for x in told(P) if x[0]["tx"] == tx]
-    print("%s: %s  %s" % ("would undo" if a.dry_run else "undone", signed(P, es[0][0]), said(P, es, len(es))))
-    newer = [e for e in left[max(n for n, e in enumerate(left) if e["tx"] == tx) + 1:] if P.writer(e["w"]) != me] if not a.tx else []
+    print("%s: %s  %s" % ("not undone" if not P.new else "would undo" if a.dry_run else "undone", signed(P, es[0][0]), said(P, es, len(es))))
+    newer = [e for e in left[max(n for n, e in enumerate(left) if e["tx"] == tx) + 1:] if writer(e["w"]) != me] if not a.tx else []
     if newer:
-        print("left alone: %s by %s. `recent` lists them" % (many(len({e["tx"] for e in newer}), "newer change"), ", ".join(dict.fromkeys(P.writer(e["w"]) for e in newer))))
+        print("left alone: %s by %s. `recent` lists them" % (many(len({e["tx"] for e in newer}), "newer change"), ", ".join(dict.fromkeys(writer(e["w"]) for e in newer))))
     if not P.new:
         print("Nothing to put back: it was all changed again since.")
     commit(P, a)
@@ -2429,7 +2449,7 @@ def cmd_move(P, a):
     if by:
         to, back = P.shift(by[0]), by[0].strip()[0] == "-"
         still = [t for t in ts if not a.promises and "start" not in t["f"] and F[t["id"]]["why"] == "due"]
-        going = [t for t in ts if st(t) == "doing"]
+        going = [t for t in ts if st(t) == "doing" or st(t) == "waiting" and t["f"].get("lead") and {"begun", "until"} & set(t["f"])]  # or somebody outside has it
         fixed = {t["id"] for t in still + going}
         moves = lambda i: i in ids and i not in fixed
         for t in ts:
@@ -2442,10 +2462,10 @@ def cmd_move(P, a):
             while up_ in ids and up_ not in seen and not P.S[up_]["f"].get("start"):
                 seen.add(up_)
                 up_ = P.S[up_]["f"].get("parent")
-            follows = back or r["why"] == "dep" and moves(r["at"] or r["by"]) or r["gap"] == "part"
+            follows = back or r["why"] == "dep" and moves(r["at"]) or r["gap"] == "part"
             if f.get("start"):
                 c["start"] = iso(to(num(f["start"]) if follows else max(num(f["start"]), r["s"])))  # a start that has gone by counts from the day it could really begin
-            elif not (follows or a.promises and f.get("due") or r["why"] == "start" and up_ in ids or any(k["id"] in ids for k in parts_of(P.S, t["id"])) and "days" not in f):
+            elif not (follows or a.promises and f.get("due") or r["why"] == "start" and up_ in ids or not {"days", "left", "lead"} & set(f) and any(k["id"] in ids and F[k["id"]]["dated"] for k in parts_of(P.S, t["id"]))):
                 c["start"] = iso(to(r["s"]))  # nothing here holds it, so it needs a day of its own to be later
         if a.promises and x and x["k"] == "project" and x["f"].get("due") and not (a.after or a.owner or a.section):
             P.do({"do": "set", "ref": x["id"], "set": {"due": iso(to(num(x["f"]["due"])))}, "source": a.source})
@@ -2519,6 +2539,21 @@ def cmd_copy(P, a):
     f = {k: v for k, v in src["f"].items() if k == "goal" or k == "owner" and not a.no_owners or kept(k)}
     when = P.day(a.due) if a.due else iso(move(num(src["f"]["due"]))) if src["f"].get("due") else None
     P.put("project", pr, dict(f, name=a.name, **({"due": when} if when else {})))
+    def loose(t):
+        """Whether nothing in the copy says when this can start: no date, no link inside it, and the same for what it is part of."""
+        free = lambda x: "due" not in x["f"] and F0[x["id"]]["dated"]
+        if not free(t):
+            return False
+        seen, x = set(), t
+        while x and x["id"] not in seen:
+            seen.add(x["id"])
+            me = turn(x["id"])[0]
+            if x["f"].get("start") and x["id"] not in leveled or any(turn(d)[0] in ids and turn(d)[0] != me for d in x["f"].get("after") or ()):
+                return False
+            x = rounds.get(turn(x["f"].get("parent", ""))[0])
+            if x and x["id"] not in seen and free(x):  # that one is held, or is given a start, and this follows it
+                return False
+        return True
     outside, waiting = [], 0
     for t in ts:
         f = {k: v for k, v in t["f"].items() if k in ("title", "section", "days", "lead", "prio", "every") or k in ("owner", "with") and not a.no_owners or kept(k)}
@@ -2539,7 +2574,7 @@ def cmd_copy(P, a):
             f.update({"after": list(links)}, **{"gap:" + d: g for d, g in links.items() if g})
         if turn(t["f"].get("parent", ""))[0] in ids:
             f["parent"] = ids[turn(t["f"]["parent"])[0]]
-        elif not {"start", "due"} & set(f) and not set(links) & set(ids.values()) and begins > P.today and F0[t["id"]]["dated"]:
+        if begins > P.today and loose(t):
             f["start"] = iso(begins)
             waiting += 1
         P.put("task", ids[turn(t["id"])[0]], dict(f, project=pr))
@@ -2574,7 +2609,13 @@ def cmd_view(P, a):
     if a.project:
         p = P.find(a.project, ("project",))["id"]
         keep = {p, "plan"} | {t["id"] for t in S.values() if t["k"] == "task" and t["f"].get("project") == p}
-        keep |= {x for i in list(keep) if i in S for x in [S[i]["f"].get("owner")] + [w for w, _ in S[i]["f"].get("with") or ()] + (S[i]["f"].get("after") or []) if x} | {n["id"] for n in S.values() if n["k"] == "note" and n["f"].get("on") in keep}
+        mine, todo = set(keep), [] if a.outside else [t["id"] for t in tasks_of(S, p)]
+        while todo:  # and all that its dates rest on, in other projects too, or the page would work out other dates
+            i = todo.pop()
+            new = {x for x in (S[i]["f"].get("after") or []) + [S[i]["f"].get("parent")] + [k["id"] for k in parts_of(P.S, i)] if x in S and S[x]["k"] == "task" and not S[x]["f"].get("deleted")} - keep
+            keep |= new
+            todo += new
+        keep |= {x for i in list(keep) if i in S for x in [S[i]["f"].get("owner")] + [w for w, _ in S[i]["f"].get("with") or ()] + (S[i]["f"].get("after") or []) if x} | {n["id"] for n in S.values() if n["k"] == "note" and n["f"].get("on") in mine}
         S = {i: x for i, x in S.items() if i in keep}
     # the present state only: what was deleted or overwritten isn't in a file you send to someone
     events = [{"t": x["u"], "w": x["by"], "tx": "v", "n": n, "k": x["k"], "id": i, "f": {k: v for k, v in x["f"].items() if not (a.no_notes and k in ("notes",)) and k != "email"}} for n, (i, x) in enumerate(S.items()) if not x["f"].get("deleted") and not (a.no_notes and x["k"] == "note")]

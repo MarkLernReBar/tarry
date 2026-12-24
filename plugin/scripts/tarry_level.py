@@ -34,7 +34,8 @@ class Desk:
         self.people = {p["id"]: p for p in T.live(S, "person")}
         self.gone = {i: T.num(p["f"].get("gone")) for i, p in self.people.items()}
         self.promised = {p["id"]: T.num(p["f"]["due"]) for p in T.live(S, "project") if p["f"].get("due") and p["f"].get("status") != "done"}
-        self.ends = {p: sorted(((-self.F[t["id"]]["f"], t["id"]) for t in T.tasks_of(S, p) if T.st(t) != "done" and self.F[t["id"]]["dated"])) for p in self.promised}
+        self.beyond = {p: T.beyond(S, self.F, S[p]) for p in self.promised}  # what comes after an event that is on time can't break its promise
+        self.ends = {p: max((self.F[t["id"]]["f"] for t in T.tasks_of(S, p) if T.st(t) != "done" and self.F[t["id"]]["dated"] and t["id"] not in self.beyond[p]), default=0) for p in self.promised}
         self.due = {i: T.num(t["f"].get("due")) for i, t in self.T.items()}
         self.shares, self.cells, self.fixed, self.mine = {}, {}, {}, {}
         for i in self.T:
@@ -191,10 +192,10 @@ class Try:
                 self.bad = True
             if r["f"] != was["f"] or r["s"] != was["s"]:
                 self.stir += abs(r["f"] - was["f"]) * {"high": 3, "low": .5}.get(f.get("prio"), 1) * (1 if r["f"] > was["f"] else .3) + abs(r["s"] - was["s"]) * .01
-            if p in D.promised and r["dated"] and r["f"] > ends.get(p, 0):
+            if p in D.promised and r["dated"] and j not in D.beyond[p] and r["f"] > ends.get(p, 0):
                 ends[p] = r["f"]
         for p, end in ends.items():
-            due = max(D.promised[p], -D.ends[p][0][0] if D.ends[p] else 0)
+            due = max(D.promised[p], D.ends[p])
             if end > due:
                 late[p] = end - due
         self.harm = late
@@ -397,13 +398,14 @@ def soonest(P, floors):
 def deadlines(S, F):
     """The last day each task can finish without breaking a promise that holds now: its own, its project's, or one further on that needs it."""
     cal, (after, kids, gaps), last = S.once("calendar", lambda: T.Calendar(S)), T.waits(S), {}
-    held = {p["id"]: T.num(p["f"]["due"]) for p in T.live(S, "project") if p["f"].get("due") and T.st(p) != "done" and (T.project_end(S, F, p["id"])[0] or 0) <= T.num(p["f"]["due"])}
+    held = {p["id"]: T.num(p["f"]["due"]) for p in T.live(S, "project") if p["f"].get("due") and T.st(p) != "done" and ((T.project_end(S, F, p["id"])[0] or 0) <= T.num(p["f"]["due"]) or T.kept(S, F, p))}
+    beyond = {i for p in held for i in T.beyond(S, F, S[p])}
     for i in reversed(list(F)):  # the forecast has worked out what a task waits for before the task
         t, r = S[i], F[i]
         if T.st(t) == "done":
             continue
         f, due = t["f"], T.num(t["f"].get("due"))
-        ds = [d for d in (last.get(i), due if due is not None and r["f"] <= due else None, held.get(f.get("project")) if r["dated"] else None) if d is not None]
+        ds = [d for d in (last.get(i), due if due is not None and r["f"] <= due else None, held.get(f.get("project")) if r["dated"] and i not in beyond else None) if d is not None]
         if not ds:
             continue
         d = last[i] = min(ds)
@@ -458,8 +460,8 @@ def judge(P, S, weeks):
         i, due = x["id"], T.num(x["f"].get("due"))
         if due is None or T.st(x) == "done":
             continue
-        was, now = (F0[i]["f"] if i in F0 else None, F[i]["f"]) if x["k"] == "task" else (T.project_end(P.S, F0, i)[0], T.project_end(S, F, i)[0])
-        if now is not None and now > max(due, due if was is None else was):
+        was, now = (F0[i]["f"] if i in F0 else None, F[i]["f"]) if x["k"] == "task" else (due if i in P.S and T.kept(P.S, F0, P.S[i]) else T.project_end(P.S, F0, i)[0], T.project_end(S, F, i)[0])
+        if now is not None and now > max(due, due if was is None else was) and not (x["k"] == "project" and T.kept(S, F, x)):
             late.append({"id": i, "promised": due, "finishes": now, "was_late": was is not None and was > due})
     return F, sorted(late, key=lambda x: (x["finishes"] - x["promised"], x["id"])), {(i, n): w["work"] for i, ws in T.loads(S, F, P.today, weeks).items() for n, w in enumerate(ws)}
 
