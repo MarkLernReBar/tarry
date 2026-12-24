@@ -5,8 +5,8 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import tarry as T
 
 JS = """const H=require(%s),fs=require('fs');const out=[];for(const x of JSON.parse(fs.readFileSync(0))){const S=H.replay(x.events),F=H.forecast(S,x.today),b=H.brief(S,F,x.today,x.me);
-const r={state:Object.fromEntries([...S].map(([i,v])=>[i,v.f])),F:Object.fromEntries(F),ends:H.live(S,'project').map(p=>[p.id,...H.projectEnd(S,F,p.id),H.spare(S,F,p)]),load:[...H.loads(S,F,x.today)].map(([i,w])=>[i,w.map(y=>[y.week,Math.round(y.work*1e6)/1e6,y.room,y.tasks,y.guessed])]),
-brief:Object.fromEntries(Object.entries(b).map(([k,v])=>[k,k==='down'?Object.fromEntries(v):v.map(t=>t.id)])),chains:H.live(S,'task').map(t=>H.chain(F,t.id)),loops:H.live(S,'task').map(t=>H.loop(S,t.id)),next:(x.next||[]).map(n=>H.nextDate(...n))};out.push(r)}
+const r={state:Object.fromEntries([...S].map(([i,v])=>[i,v.f])),F:Object.fromEntries(F),ends:H.live(S,'project').map(p=>[p.id,...H.projectEnd(S,F,p.id),H.spare(S,F,p)]),load:[...H.loads(S,F,x.today)].map(([i,w])=>[i,w.map(y=>[y.week,Math.round(y.work*1e9)/1e9,y.room,y.tasks,y.guessed])]),
+brief:Object.fromEntries(Object.entries(b).map(([k,v])=>[k,k==='down'?Object.fromEntries(v):v.map(t=>t.id)])),chains:H.live(S,'task').map(t=>H.chain(F,t.id)),loops:H.live(S,'task').map(t=>H.loop(S,t.id)),stages:H.stages(S),stage:H.live(S,'task').map(t=>[H.stage(S,t).id,H.word(S,t)]),next:(x.next||[]).map(n=>H.nextDate(...n))};out.push(r)}
 console.log(JSON.stringify(out))"""
 
 
@@ -24,9 +24,9 @@ def py(x):
     F = T.forecast(P.S, P.today)
     b = T.brief(P, F, x["me"])
     return {"state": {i: v["f"] for i, v in P.S.items()}, "F": F, "ends": [[p["id"], *T.project_end(P.S, F, p["id"]), T.spare(P.S, F, p)] for p in T.live(P.S, "project")],
-            "load": [[i, [[w["week"], round(w["work"], 6), w["room"], w["tasks"], w["guessed"]] for w in ws]] for i, ws in T.loads(P.S, F, P.today).items()],
+            "load": [[i, [[w["week"], round(w["work"], 9), w["room"], w["tasks"], w["guessed"]] for w in ws]] for i, ws in T.loads(P.S, F, P.today).items()],
             "brief": {k: v if k == "down" else [t["id"] for t in v] for k, v in b.items()}, "chains": [T.chain(P.S, F, t["id"]) for t in T.live(P.S, "task")], "loops": [bool(T.loop(P.S, t["id"])) for t in T.live(P.S, "task")],
-            "next": [T.next_date(*n) for n in x.get("next", [])]}
+            "stages": T.stages(P.S), "stage": [[T.stage(P.S, t)["id"], T.word(P.S, t)] for t in T.live(P.S, "task")], "next": [T.next_date(*n) for n in x.get("next", [])]}
 
 
 def story(R):
@@ -40,6 +40,10 @@ def story(R):
         n = len(es)
         es.append({"t": "2027-01-%02dT%02d:00:00.%06dZ" % (R.randrange(1, 5), R.randrange(24), R.randrange(3)), "w": "a", "tx": "x%d" % (n // 2), "n": n, "k": k, "id": i, "f": f})
     put("plan", "plan", {"name": "x", **({"week": R.choice([[0, 1, 2, 3], [6, 0, 1, 2, 3], [2]])} if R.random() < .3 else {}), "holidays": [day(0, 30) for _ in range(3)]})
+    words = ["w_a", "w_b", "w_c", "w_d"] if R.random() < .5 else []  # statuses of their own, some of them junk, changed and taken away again
+    for _ in range(R.randrange(8) if words else 0):
+        ok = [R.choice(["In review", "With client", "\U0001f600" * 60]), R.choice(T.STATUS), R.choice([0, 1, 2, 2.5, 3.25, 7])]
+        put("plan", "plan", {"status:" + R.choice(words): R.choice([ok, ok, ok, None, ["x", "zap", 1], ["", "doing", 1], ["y" * 61, "doing", 1], ["x", "doing"], ["x", "doing", -1], "x"]), **({"status:odd": ok} if R.random() < .2 else {})})
     for p in people:
         a = R.randrange(0, 30)
         put("person", p, {"name": p, **({"off": [[T.iso(today + a), T.iso(today + a + R.randrange(9))]]} if R.random() < .5 else {})})
@@ -48,7 +52,7 @@ def story(R):
     for _ in range(len(tasks) * 3):
         f = {}
         for k, v in {"title": "T é " + str(R.random()), "project": R.choice(projects), "status": R.choice(T.STATUS), "owner": R.choice(people + ["p_gone"]), "start": day(), "due": day(), "days": R.choice([0, .5, 1, 2.5, 3, 8]), "left": R.choice([1, .5, 4]), "lead": R.choice([0, 1, 7, 10.5, 42]),
-                     "left_at": day(-9, 1), "after": R.sample(tasks, R.randrange(1, min(4, len(tasks) + 1))), "parent": R.choice(tasks), "prio": R.choice(["high", "low"]), "until": day(), "begun": day(-30, 3), "done_at": day(-30, 1)}.items():
+                     "left_at": day(-9, 1), "after": R.sample(tasks, R.randrange(1, min(4, len(tasks) + 1))), "parent": R.choice(tasks), "prio": R.choice(["high", "low"]), **({"word": R.choice(words + [None])} if words else {}), "until": day(), "begun": day(-30, 3), "done_at": day(-30, 1)}.items():
             if R.random() < .3:
                 f[k] = v if R.random() < .93 else R.choice([None, 7, "", [], "2027-02-30", True, {"a": 1}, -1, "todo ", [1], 1e9])
         if R.random() < .06:
