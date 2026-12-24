@@ -10,7 +10,7 @@
     project: { name: 's', goal: 's', due: 'd', owner: 'id', status: ['active', 'paused', 'done'] },
     task: {
       title: 's', project: 'id', section: 's', status: STATUS, owner: 'id', start: 'd', due: 'd', days: 'n', lead: 'n', left: 'n', left_at: 'd', after: 'ids', parent: 'id',
-      prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's', word: 'id'
+      prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's', word: 'id', with: 'crew'
     },
     note: { on: 'id', text: 's', said_by: 's', said_at: 'd' }
   }
@@ -45,6 +45,7 @@
     if (ty === 'ids') return v.every((x) => typeof x === 'string' && x)
     if (ty === 'days') return v.every((x) => num(x) !== null)
     if (ty === 'week') return v.every((x) => Number.isInteger(x) && x >= 0 && x <= 6)
+    if (ty === 'crew') return v.every((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string' && x[0] && typeof x[1] === 'number' && x[1] > 0 && x[1] <= 100) // who helps the owner, and how much of each day: [[person, percent]]
     if (ty === 'ranges') return v.every((x) => Array.isArray(x) && x.length === 2 && num(x[0]) !== null && num(x[1]) !== null && x[0] <= x[1])
     return false
   }
@@ -123,11 +124,18 @@
   const stage = (S, t) => stages(S).find((s) => s.id === t.f.word && s.kind === st(t)) || stages(S).find((s) => s.id === st(t))
   const word = (S, t) => { const s = stage(S, t); return STATUS.includes(s.id) ? null : s.name }
 
+  const person = (S, i) => { const p = S.get(i); return p && p.k === 'person' && !p.f.deleted ? p : null }
+  /* Who else is on a task besides its owner, once each: [[person, percent of the day]]. */
+  const helpers = (S, t) => (t.f.with || []).filter(([i], n, xs) => i !== t.f.owner && person(S, i) && xs.findIndex((x) => x[0] === i) === n)
+  const onIt = (S, t) => [t.f.owner, ...helpers(S, t).map((x) => x[0])]
+  const shares = (S, xs) => xs.map(([i, n]) => (S.get(i) ? label(S.get(i)) : i) + (n === 100 ? '' : ' ' + n + '%'))
+
   function calendar(S) {
     const p = S.get('plan') && S.get('plan').k === 'plan' ? S.get('plan').f : {}
-    const week = new Set(p.week || [0, 1, 2, 3, 4]), closed = new Set((p.holidays || []).map(num)), off = new Map()
-    for (const x of live(S, 'person')) off.set(x.id, (x.f.off || []).map((r) => r.map(num)))
+    const week = new Set(p.week || [0, 1, 2, 3, 4]), closed = new Set((p.holidays || []).map(num)), off = new Map(), gone = new Map()
+    for (const x of live(S, 'person')) { off.set(x.id, (x.f.off || []).map((r) => r.map(num))); if (x.f.gone) gone.set(x.id, num(x.f.gone)) }
     const free = (d, who) => week.has((d + 3) % 7) && !closed.has(d) && !(off.get(who) || []).some(([a, b]) => a <= d && d <= b)
+    const there = (d, who) => free(d, who) && !(gone.has(who) && d > gone.get(who)) // the forecast doesn't ask this: it takes it that somebody takes the work over
     const step = (d, who, way = 1) => {
       for (let i = 0; i < FAR; i++) {
         if (free(d, who)) return d
@@ -145,7 +153,7 @@
       for (let d = a; d <= Math.min(b, a + FAR); d++) n += free(d, who)
       return n
     }
-    return { free, step, span, count, week: week.size }
+    return { free, there, gone, step, span, count, week: week.size }
   }
 
   /* A gap as it is stored: [from the start and not the end, days, by the calendar] */
@@ -404,23 +412,72 @@
     }
     return { moved, ends }
   }
+  /* Open work that could be done at any time: no date on it, on what it is part of or on its project, no link either way, and not under way.
+     The forecast puts it down for today, which says nothing about when it will be done. */
+  const undated = (S) => S.once('undated', () => {
+    const { T, after } = waits(S), hold = holds(S), wanted = new Set([...after.values()].flat()), out = new Set()
+    for (const [i, t] of T) {
+      const [begin, until] = hold.get(i), seen = new Set()
+      let fixed = after.get(i).length > 0 || begin !== null || until !== null
+      for (let j = i; T.has(j) && !seen.has(j) && !fixed; j = T.get(j).f.parent) {
+        seen.add(j)
+        const p = S.get(T.get(j).f.project)
+        fixed = own(T.get(j).f, 'due') || wanted.has(j) || st(T.get(j)) === 'doing' || (!!p && p.k === 'project' && !p.f.deleted && own(p.f, 'due'))
+      }
+      if (!fixed && st(t) !== 'done') out.add(i)
+    }
+    return out
+  })
+  /* The days from today on that a task is worked: its owner's. */
+  function worked(cal, r, t, today) {
+    const ds = []
+    for (let d = Math.max(r.s, today); d <= Math.min(r.f, today + FAR); d++) if (cal.free(d, t.f.owner)) ds.push(d)
+    return ds
+  }
+  /* Per person, the work in undated, which belongs to no week. */
+  function anytime(S, F) {
+    const out = new Map()
+    for (const t of live(S, 'task')) {
+      const r = F.get(t.id)
+      if (undated(S).has(t.id) && r.dated && r.eff && !paused(S, t))
+        for (const [i, n] of [[t.f.owner, 100], ...helpers(S, t)]) {
+          if (!person(S, i)) continue
+          if (!out.has(i)) out.set(i, { work: 0, tasks: [] })
+          out.get(i).work += r.eff * n / 100
+          out.get(i).tasks.push(t.id)
+        }
+    }
+    return out
+  }
+  /* Helpers who are away, or have left, on days this task is worked: [[person, days there, days it is worked]]. The date doesn't move for them, so it has to be said. */
+  function absent(S, F, t, today) {
+    const r = F.get(t.id), cal = S.once('calendar', () => calendar(S))
+    if (st(t) === 'done' || !r.dated || !r.eff || !t.f.with || paused(S, t)) return []
+    const ds = worked(cal, r, t, today)
+    return helpers(S, t).map(([i]) => [i, ds.filter((d) => cal.there(d, i)).length, ds.length]).filter((x) => x[1] < x[2])
+  }
+  /* Days of work against days there. A helper has their share of each day the owner works on it and they are there: help that is away is less help, not later help. Work that has no date is in anytime(). */
   function loads(S, F, today, weeks = 6) {
     const cal = calendar(S), mon = today - ((today + 3) % 7), out = new Map()
     for (const p of live(S, 'person'))
-      out.set(p.id, Array.from({ length: weeks }, (_, w) => ({ week: mon + 7 * w, work: 0, room: cal.count(Math.max(today, mon + 7 * w), mon + 7 * w + 6, p.id), tasks: [], guessed: 0 })))
+      out.set(p.id, Array.from({ length: weeks }, (_, w) => ({ week: mon + 7 * w, work: 0, room: [0, 1, 2, 3, 4, 5, 6].filter((d) => mon + 7 * w + d >= today && cal.there(mon + 7 * w + d, p.id)).length, tasks: [], guessed: 0 })))
     for (const t of live(S, 'task')) {
-      const r = F.get(t.id), ws = out.get(t.f.owner)
-      if (!ws || st(t) === 'done' || !r.dated || !r.eff || paused(S, t)) continue
-      let ds = []
-      for (let d = Math.max(r.s, today); d <= Math.min(r.f, today + FAR); d++) if (cal.free(d, t.f.owner)) ds.push(d)
+      const r = F.get(t.id)
+      if (st(t) === 'done' || !r.dated || !r.eff || paused(S, t) || undated(S).has(t.id)) continue
+      let ds = worked(cal, r, t, today)
       if (!ds.length) ds = [r.f]
       for (const d of ds) {
         const w = Math.floor((d - mon) / 7)
         if (w < 0 || w >= weeks) continue
-        ws[w].work += r.eff / ds.length
-        if (!ws[w].tasks.includes(t.id)) { ws[w].tasks.push(t.id); ws[w].guessed += !r.est }
+        for (const [i, n] of [...(out.has(t.f.owner) ? [[t.f.owner, 100]] : []), ...helpers(S, t).filter((x) => cal.there(d, x[0]))]) {
+          const x = out.get(i)[w]
+          x.work += r.eff / ds.length * n / 100
+          if (!x.tasks.includes(t.id)) { x.tasks.push(t.id); x.guessed += !r.est }
+        }
       }
     }
+    const later = anytime(S, F)
+    for (const [i, ws] of out) if (cal.gone.has(i) && cal.gone.get(i) < today && !later.has(i) && !ws.some((w) => w.tasks.length)) out.delete(i) // whoever has left, and left nothing behind, isn't there to be asked
     return out
   }
   function downstream(S, ids) {
@@ -438,14 +495,14 @@
     return out
   }
   function brief(S, F, today, me) {
-    const { after, gaps } = waits(S), cal = S.once('calendar', () => calendar(S)), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || t.f.owner === me)
+    const { after, gaps } = waits(S), cal = S.once('calendar', () => calendar(S)), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || onIt(S, t).includes(me))
     const heads = new Set(T.map((t) => t.f.parent))
     // whether a link lets it start today; one counted from a start needs that start to have happened
     const clear = (t, d, g) => { const s = st(S.get(d)); return g ? opens(cal, F.get(d), g, t.f.days === 0 && !t.f.lead ? 0 : 1) <= today && (!gapOf(g)[0] || s === 'doing' || s === 'done') : s === 'done' }
     const ready = (t) => (st(t) === 'todo' || st(t) === 'doing') && !heads.has(t.id) && after.get(t.id).every((d) => (gaps.has(t.id) ? gaps.get(t.id).get(d) : ['']).every((g) => clear(t, d, g)))
-    const f = (t) => F.get(t.id), key = (t) => [f(t).late ? 0 : 1, t.f.prio === 'high' ? 0 : 1, f(t).f - 2 * down.get(t.id), t.pos]
+    const f = (t) => F.get(t.id), key = (t) => [f(t).late ? 0 : 1, t.f.prio === 'high' ? 0 : 1, undated(S).has(t.id) ? 1 : 0, f(t).f - 2 * down.get(t.id), t.pos]
     const by = (k) => (a, b) => { const x = k(a), y = k(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0 }
-    const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || f(t).late || st(t) === 'doing')), waiting = mine.filter((t) => st(t) === 'waiting')
+    const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || st(t) === 'doing')), waiting = mine.filter((t) => st(t) === 'waiting')
     const down = downstream(S, [...now, ...waiting].map((t) => t.id))
     now.sort(by(key))
     const ids = new Set(now.map((t) => t.id)), owned = new Set(live(S, 'project').filter((p) => me && p.f.owner === me).map((p) => p.id))
@@ -459,7 +516,6 @@
       quiet: mine.filter((t) => st(t) === 'doing' && num(t.u.slice(0, 10)) <= today - 7), loose: mine.filter((t) => !f(t).dated), nobody: me ? [] : T.filter((t) => !person(S, t.f.owner) && t.f.days !== 0)
     }
   }
-  const person = (S, i) => { const p = S.get(i); return p && p.k === 'person' && !p.f.deleted ? p : null }
 
   /* Tasks that wait for each other. One person can't make a circle, but two at the same moment can. */
   function circle(S) {
@@ -557,6 +613,20 @@
       if (!x || x.f.deleted) throw new Stop('That item is gone: ' + r)
       return x
     }
+    /* Helpers as they are written: "Lena, Sam 50%", or a list of the same or of ids. Python's Plan.people */
+    function crew(v) {
+      const out = new Map(), low = (s) => s.trim().toLowerCase(), ps = live(S, 'person')
+      const all = (s) => ps.some((p) => low(label(p)) === low(s.replace(/\s+[\d.]+ ?%\s*$/, ''))) ? [s] : s.split(',') // a comma can be part of a name
+      for (const x of Array.isArray(v) ? v : v.split(';').flatMap(all)) {
+        if (!x.trim()) continue
+        const m = /^(.*\S)\s+(\d+(?:\.\d+)?) ?%$/.exec(x.trim()), r = m ? m[1] : x.trim(), n = m ? Number(m[2]) : 100, i = own(alias, r) ? alias[r] : r
+        const hit = person(S, i) ? [person(S, i)] : [(p) => low(label(p)) === low(r), (p) => low(label(p)).split(/\s+/)[0] === low(r)].map((f) => ps.filter(f)).find((xs) => xs.length) || []
+        if (hit.length !== 1) throw new Stop(hit.length ? 'Which ' + r + '? ' + hit.map(label).join(' or ') : 'Nobody is called ' + r + ' here')
+        if (!(n > 0 && n <= 100)) throw new Stop('A share is from 1% to 100% of the day')
+        out.set(hit[0].id, n)
+      }
+      return [...out]
+    }
     function fields(k, given, old, id) {
       const f = {}
       let both = null
@@ -572,6 +642,7 @@
           f.word = STATUS.includes(s.id) ? null : s.id
         }
         if (v !== null && ty === 'id') v = at(v).id
+        if (v !== null && ty === 'crew') v = crew(v)
         if (v !== null && ty === 'ids') { // "id" or "id +2d"; the list says all of it, so a link without a gap has none
           const xs = v.map((x) => { const m = S.has(x) || own(alias, x) ? null : /^(\S+)\s+(.+)$/.exec(x); return m ? [at(m[1]).id, gapRead(m[2], calendar(S).week)] : [at(x).id, ''] })
           v = [...new Set(xs.map((x) => x[0]))]
@@ -579,6 +650,10 @@
         }
         if (v !== null && !clean(k, n, v)) throw new Stop('"' + n + '" can\'t be ' + JSON.stringify(v))
         f[n] = v
+      }
+      if (k === 'task' && (own(f, 'with') || (own(f, 'owner') && old.with))) { // whoever owns it isn't also helping
+        const who = own(f, 'owner') ? f.owner : old.owner, xs = ((own(f, 'with') ? f.with : old.with) || []).filter((x) => x[0] !== who)
+        f.with = xs.length ? xs : null
       }
       if (k === 'task') {
         if ((f.waiting_on || f.until) && !own(f, 'status')) f.status = 'waiting'
@@ -640,7 +715,7 @@
           if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
             if (old) for (const n of Object.keys(old.f)) g[n] = null
-            for (const n of Object.keys(y.f)) if (n.startsWith('x:') || ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent'].includes(n)) g[n] = y.f[n]
+            for (const n of Object.keys(y.f)) if (n.startsWith('x:') || ['title', 'project', 'section', 'owner', 'with', 'days', 'lead', 'every', 'notes', 'prio', 'parent'].includes(n)) g[n] = y.f[n]
             const links = new Map()
             for (const d of y.f.after || []) {
               const x = S.get(d), [root, m] = turn(d)
@@ -694,7 +769,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

@@ -55,6 +55,7 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "Tom is off 18 to 22 January" | `set Tom off+="2027-01-18 to 2027-01-22"`. A Friday lunch is not time off. `off-=` takes days back out |
 | "Tom is leaving, last day 8 January" | `set Tom gone=2027-01-08`. It names what is still his after that day. The forecast assumes someone takes over at the same pace, so ask who, and add handover time if there is any |
 | "We promised the client 5 March" | `due=2027-03-05` on the task or project it is about |
+| "Tom and Lena are doing it" / "Sam helps half days" | `owner="Tom; Lena"`: the first one named owns it. `with="Lena; Sam 50%"` says who helps; `with+=` and `with-=` add and remove. The size stays the owner's working days, so help doesn't shorten it: ask, and set a new `days` if it does |
 | "Every Monday" | `every=weekly due=monday`. `done` makes the next one, which waits for the next one of what this waited for. "That was the last one": `set "<task>" every=` while it is open; after `done`, delete the next one, whose id it prints |
 | "Three weeks later than planned" | `due+=3w`, `start+=2d`: from the old date. `3w` lands on the same weekday, `2d` is working days. `due=+21d` counts from today |
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |
@@ -85,7 +86,7 @@ If a promise breaks, offer the way back, tested and not guessed. Run `why <proje
 **"Sam is swamped, sort it out":** `level Sam`, or `level` for everyone. The forecast lets one person's tasks run side by side, so its dates look fine while the week doesn't fit; `level` looks for the fewest starts to move so that it does. It saves nothing. Say it as an order: "Do Checkout first and start Search on 25 January; every promise holds."
 - If they asked you to sort it out and no promise breaks, run it again with `--apply`: it sets those starts in one change, and one `undo` takes them back. If they only asked who has too much, show it and offer.
 - *It can't be done without breaking a promise*: say which days don't fit, then the ways it lists. Which promise breaks is theirs to choose. `--even-late --apply` does the first way; for another, `set` the starts it names.
-- *OR give ... to Ana* or *OR split*: a suggestion, tested for room and dates only. You don't know who can do what, so ask. On a yes, `set "<task>" owner=Ana`, and the starts it names with it.
+- *OR give ... to Ana* or *OR split*: a suggestion, tested for room and dates only. You don't know who can do what, so ask. *Lena's part of* a task is her help with it: `with-=Lena` and `with+=Ana`. For a whole task, on a yes, `set "<task>" owner=Ana`, and the starts it names with it.
 - *BUT ...*: days inside a week that don't fit in any order. Pass it on; no start fixes it.
 
 If a note asks whether something it *waits for* is done too, ask them: the wrong task may have been ticked off.
@@ -99,7 +100,7 @@ If a note asks whether something it *waits for* is done too, ask them: the wrong
 | See everything, or one project | `plan [project]`. `--all` adds finished work. `--status "in review"` shows only those; `--status doing` every status of that kind |
 | What to do now, for one person or all | `today [name]` |
 | Why a date is what it is | `why <task or project>` |
-| Who has too much, by week | `load` |
+| Who has too much, by week, helpers' work counted | `load`. *NO DATE* is work that nothing waits for, in a project with no promise: it is in no week, so say it apart and never as overload |
 | A way out of it | `level [name]` |
 | Everything about one thing, and who last changed it | `get <name or id>` |
 | "Who changed this date?" | `get` has the last five changes, `recent <name or id>` all of them. A forecast moves without anyone touching the task: `why` |

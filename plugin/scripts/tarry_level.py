@@ -38,12 +38,13 @@ class Desk:
         self.due = {i: T.num(t["f"].get("due")) for i, t in self.T.items()}
         self.shares, self.cells, self.fixed, self.mine = {}, {}, {}, {}
         for i in self.T:
-            self.shares[i] = self.share(i, self.F[i], self.T[i]["f"].get("owner"))
+            self.shares[i] = self.share(i, self.F[i])
             for c, n in self.shares[i].items():
                 self.cells[c] = self.cells.get(c, 0) + n
                 if not movable(self, i):
                     self.fixed[c] = self.fixed.get(c, 0) + n
-            self.mine.setdefault(self.T[i]["f"].get("owner"), []).append(i)
+            for who in T.on_it(S, self.T[i]):
+                self.mine.setdefault(who, []).append(i)
         self.spent, self.purse = 0, 0
 
     def allow(self, n):
@@ -60,7 +61,7 @@ class Desk:
     def room(self, c):
         if c not in self.rooms:
             who, w = c
-            self.rooms[c] = self.cal.count(max(self.today, self.mon + 7 * w), self.mon + 7 * w + 6, who)
+            self.rooms[c] = sum(self.cal.there(d, who) for d in range(max(self.today, self.mon + 7 * w), self.mon + 7 * w + 7))
         return self.rooms[c]
 
     def over(self, c, work):
@@ -68,17 +69,19 @@ class Desk:
         x = work - max(self.room(c) + SLACK, self.fixed.get(c, 0))
         return x if x > 1e-6 else 0
 
-    def share(self, i, r, who):
-        """Days of work a task puts in each week of its owner, as `load` counts them."""
+    def share(self, i, r, change=None):
+        """Days of work a task puts in each week of whoever is on it, as `load` counts them. `change`: fields it would have instead."""
         t = self.T[i]
-        if who not in self.people or T.st(t) == "done" or not r["dated"] or not r["eff"] or T.paused(self.S, t):
+        if T.st(t) == "done" or not r["dated"] or not r["eff"] or T.paused(self.S, t) or i in T.undated(self.S):
             return {}
-        ds = [d for d in range(max(r["s"], self.today), min(r["f"], self.today + T.FAR) + 1) if self.free(d, who)] or [r["f"]]
-        out = {}
+        t = dict(t, f=dict(t["f"], **change)) if change else t
+        who = t["f"].get("owner")
+        ds, more, out = [d for d in range(max(r["s"], self.today), min(r["f"], self.today + T.FAR) + 1) if self.free(d, who)] or [r["f"]], T.helpers(self.S, t), {}
         for d in ds:
-            c = (who, (d - self.mon) // 7)
-            out[c] = out.get(c, 0) + 1
-        return {c: r["eff"] * n / len(ds) for c, n in out.items()}
+            for p, n in ([(who, 100)] if who in self.people else []) + [x for x in more if self.cal.there(d, x[0])]:
+                c = (p, (d - self.mon) // 7)
+                out[c] = out.get(c, 0) + n
+        return {c: r["eff"] * n / 100 / len(ds) for c, n in out.items()}
 
     def around(self, i):
         """(what can move when this task does, what has to be worked out with it, what those wait for)"""
@@ -136,13 +139,17 @@ class Try:
 
     def __init__(self, desk, set_=None, F=None, cells=None):
         self.desk, self.set, self.F, self.cells = desk, set_ or {}, F or {}, cells or {}
-        self.harm, self.bad, self.stir = {}, False, 0
+        self.harm, self.bad, self.thin, self.stir = {}, False, False, 0
 
     def at(self, i):
         return self.F.get(i) or self.desk.F[i]
 
     def owner(self, i):
         return self.set.get(i, {}).get("owner", self.desk.T[i]["f"].get("owner"))
+
+    def crew(self, i):
+        t = self.desk.T[i]
+        return T.on_it(self.desk.S, dict(t, f=dict(t["f"], **self.set[i])) if i in self.set else t)
 
     def load(self, c):
         return self.cells.get(c, self.desk.cells.get(c, 0))
@@ -161,15 +168,18 @@ class Try:
             if j != i and all(old[k] == r[k] for k in ("s", "f", "eff", "dated")):
                 continue
             x.F[j] = r
-            for c, n in D.share(j, old, self.owner(j)).items():
+            a, b = D.share(j, old, self.set.get(j)), D.share(j, r, x.set.get(j))
+            for c, n in a.items():
                 x.cells[c] = x.load(c) - n
-            for c, n in D.share(j, r, x.owner(j)).items():
+            for c, n in b.items():
                 x.cells[c] = x.load(c) + n
+            if "with" in D.T[j]["f"] and sum(b.values()) < sum(D.shares[j].values()) - 1e-6:  # it would run while a helper is away: that is less help, not less work
+                x.bad = x.thin = True
         x.weigh()
         return x
 
     def weigh(self):
-        """Promises that land later than they did, and whether this is a move we never make: work past someone's last day, or a week made too full elsewhere."""
+        """Promises that land later than they did, and whether this is a move we never make: work past someone's last day, or away from its helpers."""
         D, late, ends = self.desk, {}, {}
         for j, r in self.F.items():
             f, was, who = D.T[j]["f"], D.F[j], self.owner(j)
@@ -202,13 +212,13 @@ class Try:
 
 def movable(D, i):
     t = D.T[i]
-    return T.st(t) in ("todo", "waiting") and not t["f"].get("lead") and t["f"].get("days") != 0 and not any(T.st(D.T[k]) != "done" for k in D.kids.get(i, ()))
+    return T.st(t) in ("todo", "waiting") and i not in T.undated(D.S) and not t["f"].get("lead") and t["f"].get("days") != 0 and not any(T.st(D.T[k]) != "done" for k in D.kids.get(i, ()))
 
 
 def in_week(x, who, w):
     """This person's tasks with work in that week."""
     D = x.desk
-    return [i for i in D.mine.get(who, []) if x.owner(i) == who and (who, w) in (D.share(i, x.at(i), who) if i in x.F or i in x.set else D.shares[i])]
+    return [i for i in D.mine.get(who, []) if (who, w) in (D.share(i, x.at(i), x.set.get(i)) if i in x.F or i in x.set else D.shares[i])]
 
 
 def moves(x, who, weeks, late):
@@ -220,7 +230,7 @@ def moves(x, who, weeks, late):
     sooner = list(here)
     for i in sooner:  # to bring a task forward, what it waits for may have to come first
         j = x.at(i)["by"]
-        if x.at(i)["why"] == "dep" and j not in sooner and x.owner(j) == who:
+        if x.at(i)["why"] == "dep" and j not in sooner and who in x.crew(j):
             sooner.append(j)
     for i in here:
         if not movable(D, i):
@@ -229,15 +239,15 @@ def moves(x, who, weeks, late):
         while tries < 60:
             d, tries = D.cal.step(d + 1, who), tries + 1
             y = x.step(i, start=T.iso(d))
-            if y.bad or (y.harm and not late):
+            if y.bad and not y.thin or (y.harm and not late):
                 break
-            if y.at(i)["s"] == x.at(i)["s"]:
+            if y.thin or y.at(i)["s"] == x.at(i)["s"]:  # later they are back
                 continue
             if y.spills(who, weeks):
                 continue
             yield y
             now = y.swamped(who, weeks)
-            if not any(w in now for _, w in D.share(i, y.at(i), who)) and sum(now.values()) < left:
+            if not any(p == who and w in now for p, w in D.share(i, y.at(i))) and sum(now.values()) < left:
                 break  # it sits where there is room; later only moves it further than it has to
     for i in sooner:
         t, r = D.T[i]["f"], x.at(i)
@@ -255,7 +265,7 @@ def moves(x, who, weeks, late):
                 continue
             yield y
             now = y.swamped(who, weeks)
-            if i in here and not any(w in now for _, w in D.share(i, y.at(i), who)) and sum(now.values()) < left:
+            if i in here and not any(p == who and w in now for p, w in D.share(i, y.at(i))) and sum(now.values()) < left:
                 break
 
 
@@ -342,7 +352,7 @@ def fewer(x, who, weeks):
 
 def in_order(x, who, weeks, key):
     """Everything this person can still move, put in one at a time where there is room: the way out when single moves lead nowhere."""
-    D, mine = x.desk, [i for i in x.desk.mine.get(who, []) if movable(x.desk, i) and any(w < weeks for _, w in x.desk.shares[i])][:120]
+    D, mine = x.desk, [i for i in x.desk.mine.get(who, []) if movable(x.desk, i) and any(p == who and w < weeks for p, w in x.desk.shares[i])][:120]
     used, todo = dict(D.cells), sorted(mine, key=key)
     for i in mine:
         for c, n in D.shares[i].items():
@@ -352,22 +362,24 @@ def in_order(x, who, weeks, key):
     while todo:
         i = next((i for i in todo if not any(d in todo for d in D.around(i)[2])), todo[0])
         todo.remove(i)
-        z = y.step(i, start=T.iso(D.cal.step(max(D.today, D.floors.get(i, 0)), who)))
-        fits_in = lambda r: all(used.get(c, 0) + n <= cap(c) for c, n in D.share(i, r, who).items())
+        own = D.T[i]["f"].get("owner")  # it runs on its owner's days, also where `who` only helps
+        z = y.step(i, start=T.iso(D.cal.step(max(D.today, D.floors.get(i, 0)), own)))
+        all_ = sum(D.shares[i].values()) - 1e-6
+        fits_in = lambda r: sum(D.share(i, r).values()) >= all_ and all(used.get(c, 0) + n <= cap(c) for c, n in D.share(i, r).items())
         for _ in range(9):  # one is enough unless its length depends on where it starts
             if fits_in(z.at(i)):
                 break
             if D.broke():
                 return None
             r = z.at(i)
-            d, long_ = r["s"], sum(D.free(d, who) for d in range(r["s"], r["f"] + 1))
+            d, long_ = r["s"], sum(D.free(d, own) for d in range(r["s"], r["f"] + 1))
             for _ in range(200):
-                d = D.cal.step(d + 1, who)
-                if fits_in(dict(r, s=d, f=D.cal.span(d, long_, who))):
+                d = D.cal.step(d + 1, own)
+                if fits_in(dict(r, s=d, f=D.cal.span(d, long_, own))):
                     break
             z = y.step(i, start=T.iso(d))
         y = z
-        for c, n in D.share(i, y.at(i), who).items():
+        for c, n in D.share(i, y.at(i)).items():
             used[c] = used.get(c, 0) + n
     return None if y.swamped(who, weeks) or y.bad or y.spills(who, weeks) else y
 
@@ -422,7 +434,7 @@ def crunch(P, soon, last, who, F, end):
     cal, xs, best = P.S.once("calendar", lambda: T.Calendar(P.S)), [], None
     for t in T.grouped(P.S, "task", "owner").get(who, ()):
         i, r = t["id"], F[t["id"]]
-        if T.st(t) != "done" and r["dated"] and r["eff"] and i in last and not T.paused(P.S, t):
+        if T.st(t) != "done" and r["dated"] and r["eff"] and i in last and not T.paused(P.S, t):  # what they only help with is left out: it may be done without them
             xs.append((last[i], soon[i], r["eff"], i))
     xs.sort()
     for a in sorted({x[1] for x in xs if x[1] < end}):
@@ -431,7 +443,7 @@ def crunch(P, soon, last, who, F, end):
             if s < a:
                 continue
             while d <= due:
-                there, d = there + cal.free(d, who), d + 1
+                there, d = there + cal.there(d, who), d + 1
             work += eff
             ids.append(i)
             if work - there > SLACK + 1e-6 and (best is None or work - there > best["work"] - best["there"] + 1e-6):
@@ -474,9 +486,10 @@ def hand_over(P, S, D, who, weeks, budget, want=3):
         if any(T.st(D.T[k]) != "done" for k in D.kids.get(i, ())):
             continue
         for q in D.people:
-            if q == who:
+            if q in T.on_it(S, t):
                 continue
-            y = x.step(i, owner=q)
+            own = t["f"].get("owner") == who
+            y = x.step(i, **{"owner": q} if own else {"with": [[q if p == who else p, n] for p, n in t["f"]["with"]]})
             left = round(sum(y.swamped(who, weeks).values()), 6)
             if y.bad or y.harm or left > base - 1e-6 or y.spills(who, weeks):
                 continue
@@ -484,7 +497,7 @@ def hand_over(P, S, D, who, weeks, budget, want=3):
             w = max(0, (y.at(i)["s"] - D.mon) // 7)
             free = round(D.room((q, w)) - D.cells.get((q, w), 0), 1)
             same = bool(role(q) and role(q) == role(who))
-            out.append(((left, T.st(t) == "doing", not same, not n, -free, t["pos"], D.people[q]["pos"]), y, {"task": i, "to": q, "week": D.mon + 7 * w, "free": free, "same_project": n, "same_role": same}))
+            out.append(((left, T.st(t) == "doing", not same, not n, -free, t["pos"], D.people[q]["pos"]), y, {"task": i, "to": q, "week": D.mon + 7 * w, "free": free, "same_project": n, "same_role": same, "helps": not own}))
     out.sort(key=lambda o: o[0])
     picked, tried = [], set()
     for key, y, g in out:
@@ -508,7 +521,7 @@ def share_out(P, S, D, who, weeks):
     many = max(1, T.up(round(max(x.swamped(who, weeks).values()), 6)))
     for i in sorted({i for w in x.swamped(who, weeks) for i in in_week(x, who, w)}, key=lambda i: (-D.F[i]["eff"], D.T[i]["pos"], i)):
         f = D.T[i]["f"]
-        if T.st(D.T[i]) != "todo" or D.kids.get(i) or "left" in f or f.get("days", 0) <= many:
+        if T.st(D.T[i]) != "todo" or f.get("owner") != who or T.helpers(S, D.T[i]) or D.kids.get(i) or "left" in f or f.get("days", 0) <= many:
             continue
         n, w = many, max(0, (D.F[i]["s"] - D.mon) // 7)
         for q in sorted((q for q in D.people if q != who and (D.gone[q] is None or D.gone[q] >= D.F[i]["f"])), key=lambda q: (D.cells.get((q, w), 0) - D.room((q, w)), D.people[q]["pos"]))[:2]:
@@ -542,7 +555,7 @@ def solve(P, S, floors, tight, who, weeks, budget):
         F, late, work = judge(P, S1, weeks)
         if done and not fits(D, work, who):
             raise T.Stop("What was found for %s doesn't hold when the whole plan is worked out again, so it isn't shown. Nothing was changed." % T.label(P.S[who]))
-        return {"starts": {i: s["start"] for i, s in y.set.items()}, "S": S1, "F": F, "late": late, "after": [work[who, w] for w in range(weeks)], "done": done}
+        return {"starts": {i: s["start"] for i, s in y.set.items()}, "S": S1, "F": F, "late": late, "after": [work.get((who, w), 0) for w in range(weeks)], "done": done}
     if x.swamped(who, weeks):
         good, best = find(x, who, weeks, False, budget // 3)
         if good:
@@ -599,10 +612,11 @@ def run(tarry, P, a):
         if r["kept"]:
             S = r["plans"][0]["S"]
             ok.update(r["plans"][0]["starts"])
+    idle = {i: x for i, x in T.anytime(P.S, F).items() if not a.who or i in whos}
     ok = {i: d for i, d in ok.items() if d != P.S[i]["f"].get("start")}
     steps = [{"do": "set", "ref": i, "set": {"start": d}, "source": MARK} for i, d in sorted(ok.items(), key=lambda x: (x[1], P.S[x[0]]["pos"]))]
     if a.json and not a.apply:
-        return T.dump(dict(as_json(P, found, mon, steps), then=later))
+        return T.dump(dict(as_json(P, found, mon, steps), then=later, **({"no_date": {T.label(P.S[i]): x for i, x in idle.items()}} if idle else {})))
     for r in found:
         if r["kept"] or not a.apply:
             tell(P, F, r, mon)
@@ -611,6 +625,7 @@ def run(tarry, P, a):
     if not found:
         print("Nobody has more work than days in the next %s." % T.many(a.weeks, "week"))
     if not a.apply:
+        T.tell_later(P, idle, "not counted here")
         if steps:
             print("NOTHING SAVED. `level%s%s --apply` sets %s, and one `undo` takes %s back." % (" \"%s\"" % T.label(P.S[whos[0]]) if a.who else "", " --even-late" if a.even_late else "", "this start" if len(steps) == 1 else "these %d starts" % len(steps), "it" if len(steps) == 1 else "them all"))
         elif any(r["plans"] for r in found):
@@ -681,7 +696,7 @@ def tell(P, F, r, mon):
             print("  " + tight)
     for g in r["give"]:
         why = [size(g["free"]) + " free in the week of " + T.nice(g["week"])[4:]] + (["the same role"] if g["same_role"] else []) + (["%s in the same project" % T.many(g["same_project"], "task")] if g["same_project"] else [])
-        print("  OR give %s to %s (%s): %severy promise holds, and it finishes %s. Only a person knows if %s can do it" % (title(g["task"]), T.label(P.S[g["to"]]), ", ".join(why), "with " + " and ".join("%s started %s" % (title(i), day(T.num(d))) for i, d in sorted(g["starts"].items(), key=lambda x: x[1])) + ", " if g["starts"] else "", day(g["finishes"]), T.label(P.S[g["to"]])))
+        print("  OR give %s%s to %s (%s): %severy promise holds, and it finishes %s. Only a person knows if %s can do it" % (name + "'s part of " if g["helps"] else "", title(g["task"]), T.label(P.S[g["to"]]), ", ".join(why), "with " + " and ".join("%s started %s" % (title(i), day(T.num(d))) for i, d in sorted(g["starts"].items(), key=lambda x: x[1])) + ", " if g["starts"] else "", day(g["finishes"]), T.label(P.S[g["to"]])))
     for g in r["split"]:
         print("  OR split %s: %s of it to %s, side by side. Every promise holds, and it finishes %s. Only a person knows if it can be split" % (title(g["task"]), size(g["days"]), T.label(P.S[g["to"]]), day(g["finishes"])))
     if (ps and best["late"] or not ps) and not r["give"] and not r["split"]:
@@ -696,5 +711,5 @@ def as_json(P, found, mon, steps):
     return {"people": [{"name": T.label(P.S[r["who"]]), "weeks": weeks(r, r["before"]), "too_full": [T.iso(mon + 7 * n) for n in r["over"]],
                         "cannot_fit": r["crunch"] and {"from": T.iso(r["crunch"]["from"]), "to": T.iso(r["crunch"]["to"]), "work": round(r["crunch"]["work"], 1), "there": r["crunch"]["there"], "tasks": [name(i) for i in r["crunch"]["tasks"]]},
                         "plans": [{"starts": [dict(x, finishes=T.iso(p["F"][x["id"]]["f"])) for x in starts(p["starts"])], "clears_it": p["done"], "weeks": weeks(r, p["after"]), "breaks": [dict(name(x["id"]), promised=T.iso(x["promised"]), finishes=T.iso(x["finishes"])) for x in p["late"]]} for p in r["plans"]],
-                        "give": [dict(name(g["task"]), to=T.label(P.S[g["to"]]), free=g["free"], starts=starts(g["starts"]), finishes=T.iso(g["finishes"])) for g in r["give"]],
+                        "give": [dict(name(g["task"]), to=T.label(P.S[g["to"]]), as_helper=g["helps"], free=g["free"], starts=starts(g["starts"]), finishes=T.iso(g["finishes"])) for g in r["give"]],
                         "split": [dict(name(g["task"]), to=T.label(P.S[g["to"]]), days=g["days"], finishes=T.iso(g["finishes"])) for g in r["split"]]} for r in found], "batch": steps}

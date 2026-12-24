@@ -159,7 +159,7 @@ Done?|Task|Who|Due|Cost|Notes
 TRUE|Set the budget|Ana|6/1/2026|0|
 FALSE|Book the venue|Ben|1/31/2027|$4,000|Deposit first
 6 MONTHS BEFORE|||||
-FALSE|Send invitations|Ana & Ben|3/15/2027||"""), {"Set the budget": {"status": "done", "section": "12 MONTHS BEFORE"}, "Book the venue": {"status": None, "x:Cost": "$4,000", "due": "2027-01-31"}, "Send invitations": {"section": "6 MONTHS BEFORE", "owner": "Ana", "x:Also on it": "Ben"}}, "MONTHS BEFORE", head=3)
+FALSE|Send invitations|Ana & Ben|3/15/2027||"""), {"Set the budget": {"status": "done", "section": "12 MONTHS BEFORE"}, "Book the venue": {"status": None, "x:Cost": "$4,000", "due": "2027-01-31"}, "Send invitations": {"section": "6 MONTHS BEFORE", "owner": "Ana", "with": ["Ben"]}}, "MONTHS BEFORE", head=3)
 shape("a tick for a header", table("""
 ✓|To-do|Vendor|Deposit paid|Balance due
 ✓|Book florist|Fern & Co|yes|2027-03-01
@@ -349,14 +349,14 @@ Garden|||2027-03-01
 shape("blank rows left out of the file, strict format, old Mac dates", book(("Plan", [["Move house"], [], [], ["Task", "Owner", "Due"], ["Pack", "Ana", D(46391 - 1462)], [], ["Van:"], ["Book van", "Ben", D(46395 - 1462)]]), base1904=True, strict=True, gaps=True), {"Pack": {"due": "2027-01-04"}, "Book van": {"due": "2027-01-08", "section": "Van"}}, file="old.xlsx", head=4)
 
 # ---- owners, dates, sizes, statuses
-shape("several owners", [["Task", "Owner"], ["One", "Ana & Ben"], ["Two", "Ana/Ben"], ["Three", "Ana\nBen"], ["Four", "Ana and Ben"], ["Five", "Ben + Chi"], ["Six", "@Chi"]], {**{x: {"owner": "Ana", "x:Also on it": "Ben"} for x in ("One", "Two", "Three", "Four")}, "Five": {"owner": "Ben", "x:Also on it": "Chi"}, "Six": {"owner": "Chi"}})
+shape("several owners", [["Task", "Owner"], ["One", "Ana & Ben"], ["Two", "Ana/Ben"], ["Three", "Ana\nBen"], ["Four", "Ana and Ben"], ["Five", "Ben + Chi"], ["Six", "@Chi"]], {**{x: {"owner": "Ana", "with": ["Ben"]} for x in ("One", "Two", "Three", "Four")}, "Five": {"owner": "Ben", "with": ["Chi"]}, "Six": {"owner": "Chi"}})
 shape("initials, everyone, nobody", table("""
 Task|Who
 One|AR
 Two|AR/BC
 Three|All
 Four|TBD
-Five|Everyone"""), {"One": {"owner": "AR"}, "Two": {"owner": "AR", "x:Also on it": "BC"}, "Three": {"owner": None, "x:Who": "All"}, "Four": {"owner": None}, "Five": {"owner": None, "x:Who": "Everyone"}}, never=["new person: All", "new person: TBD", "new person: Everyone"])
+Five|Everyone"""), {"One": {"owner": "AR"}, "Two": {"owner": "AR", "with": ["BC"]}, "Three": {"owner": None, "x:Who": "All"}, "Four": {"owner": None}, "Five": {"owner": None, "x:Who": "Everyone"}}, never=["new person: All", "new person: TBD", "new person: Everyone"])
 shape("day first", table("""
 Task|Deadline
 One|3/4/2027
@@ -470,7 +470,7 @@ Tile|8-12 Jan"""), {"Paint": {"start": "2027-01-08", "due": "2027-01-12"}, "Tile
 shape("last name first, or two people", table("""
 Task|Assigned to
 Paint|Nair, Priya
-Tile|Cole, Ben"""), {"Paint": {"owner": "Nair", "x:Also on it": "Priya"}, "Tile": {"owner": "Cole"}}, "two people")
+Tile|Cole, Ben"""), {"Paint": {"owner": "Nair", "with": ["Priya"]}, "Tile": {"owner": "Cole"}}, "two people")
 
 # ---- how a file is written
 ROWS = [["Task", "Owner", "Due", "Notes"], ["Café repaint", "Zoë Núñez", "2027-01-08", "£300 – half now"], ["Tiles", "Ana", "2027-01-12", ""]]
@@ -595,6 +595,7 @@ class Shapes(test_tarry.Base):
         for t in sorted(T.live(S, "task"), key=lambda t: t["pos"]):
             f = dict(t["f"])
             f.update({k: name(f[k]) for k in ("owner", "parent", "project") if k in f}, **({"after": [name(i) for i in f["after"]]} if "after" in f else {}))
+            f.update({"with": [name(i) for i, _ in f["with"]]} if "with" in f else {})
             k = f["title"]
             while k in out:  # a second one of the same name is "Name "
                 k += " "
