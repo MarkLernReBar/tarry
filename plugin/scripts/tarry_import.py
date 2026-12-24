@@ -3,7 +3,7 @@
 Every task gets an id worked out from the export, so bringing the same export in twice changes nothing, and a newer copy of it changes what nobody has changed here.
 Columns Tarry has no field for are kept on the task as x:<column>. Where it had to guess, it says so.
 """
-import collections, csv, hashlib, io, json, os, re, unicodedata, zipfile
+import collections, contextlib, csv, hashlib, io, json, os, re, unicodedata, zipfile
 from datetime import date, datetime, timedelta
 from xml.etree import ElementTree
 
@@ -248,6 +248,27 @@ def columns(m, extra, heads, body, tell):
     return fields, t
 
 
+OURS = {"task id": "key", "name": "title", "section/column": "section", "status": "status", "assignee": "owner", "assignee email": "email", "start date": "start", "due date": "due", "completed at": "done_at", "days": "days", "calendar days": "lead",
+        "forecast start": "skip", "forecast finish": "skip", "projects": "project", "parent task": "parent", "blocked by (dependencies)": "after", "priority": "prio", "notes": "notes", "blocked by with gaps": "gaps", "helpers": "with", "status kind": "kind",
+        "repeats": "=every", "waiting on": "=waiting_on", "waiting until": "=until", "began": "=begun", "days left": "=left", "left as of": "=left_at", "parent id": "_pid", "blocked by ids": "_aids"}  # the columns `export` writes. Any other is a field of the team's own
+
+
+def our_columns(m, extra, heads, body):
+    """What each column holds, if Tarry wrote this file: its ids are like nobody else's. Else None."""
+    hs = [m.fold(h) for h in heads]
+    if not {"task id", "name", "status"} <= set(hs):
+        return None
+    ids = [r[hs.index("task id")] for r in body if len(r) > hs.index("task id") and r[hs.index("task id")]]
+    if not ids or not all(OUR_ID.match(x) for x in ids):
+        return None
+    fields = [extra.get(h) or OURS.get(h) for h in hs]
+    heads[:] = [re.sub(r" \(yours\)$", "", h) for h in heads]
+    return fields
+
+
+OUR_ID = re.compile(r"^t_[0-9a-z]{9,12}(?:~\d+)?\Z", re.A)  # ~2 is the second round of one that repeats
+
+
 def letter(n):
     return (letter(n // 26 - 1) if n > 25 else "") + chr(65 + n % 26)
 
@@ -302,10 +323,22 @@ def _cells(root, ns, strings, styles, base, tell):
                     pass
             elif t in (None, "n") and re.match(r"^-?\d+\.\d{9,}$|.*E-?\d+$", s):
                 s = "%.12g" % float(s)
+            if len(s) > 1000000:  # Excel holds 32,767
+                raise ValueError("a cell with %d million characters in it" % (len(s) // 1000000))
             if not s and c.find(ns + "f") is not None:
                 tell["unworked"].append(c.get("r") or "")
             out.append(set_in(s, styles.get("deep", {}).get(int(c.get("s") or 0), 0)))
         yield out
+
+
+class Unsafe(Exception):
+    pass
+
+
+class Careful(ElementTree.TreeBuilder):
+    """Stops at a document type, which is where a file can say that one word stands for a billion, wherever it is and in whatever encoding."""
+    def doctype(self, *_):
+        raise Unsafe
 
 
 def xlsx(m, path, tell):
@@ -314,13 +347,10 @@ def xlsx(m, path, tell):
         z = zipfile.ZipFile(path)
         if sum(i.file_size for i in z.infolist()) > 300e6:
             raise m.Stop("That workbook is too big to open safely")
-        for i in z.infolist():
-            if i.filename.endswith((".xml", ".rels")) and b"<!DOCTYPE" in z.read(i)[:2000]:
-                raise m.Stop("That workbook holds something a spreadsheet never does; not opened")
         has = z.namelist()
 
         def opened(name):
-            root = ElementTree.fromstring(z.read(name))
+            root = ElementTree.fromstring(z.read(name), ElementTree.XMLParser(target=Careful()))
             return root, root.tag[:root.tag.index("}") + 1] if "}" in root.tag else ""  # Excel's strict files use another namespace
         strings, styles, base, order = [], {}, 0, []
         if "xl/sharedStrings.xml" in has:
@@ -359,6 +389,8 @@ def xlsx(m, path, tell):
                         under.update({(i, c): rows[top][c] for i in range(top + 1, int(a[4]))})
             out.append((name, rows, under, hidden))
         return out
+    except Unsafe:
+        raise m.Stop("That workbook holds something a spreadsheet never does; not opened")
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, IndexError, ValueError, RuntimeError, NotImplementedError) as e:
         raise m.Stop("That Excel file couldn't be read (%s). Save it as CSV and try that." % e)
 
@@ -505,7 +537,10 @@ def tables(m, rows, extra, tell, merged=()):
     same = lambda r: sum(m.fold(x) in {m.fold(h) for h in rows[first] if h} for x in r if x)
     names = [m.fold(h) for h in heads]
     body = [r for i, r in enumerate(rows) if i > at + low and any(r)]
-    fields, t = columns(m, extra, heads, body, tell)
+    joined = heads != rows[at] and not low
+    mine = our_columns(m, extra, heads, body)
+    fields, t = (mine, mine.index("title")) if mine and "title" in mine else columns(m, extra, heads, body, tell)
+    tell["ours"] += [1] if mine else []
     if t is None or not any(k and k not in ("title", "skip") for k in fields) and len([h for h in heads if h]) > 1 and not any(TIME.match(h) for h in names) and means(m, extra, heads[t])[1] > 1 and plain(m, heads[t]) not in NAMES:
         return []
     first_col = [r[t] for r in body if t < len(r) and r[t]]
@@ -513,7 +548,7 @@ def tables(m, rows, extra, tell, merged=()):
         raise m.Stop("That table is turned on its side: each task is a column. In Excel copy it, Paste Special, Transpose, save that, and try again.")
     again = lambda r: t < len(r) and t < len(rows[first]) and m.fold(r[t]) == m.fold(rows[first][t]) != "" and 2 * same(r) > len([h for h in rows[first] if h]) or len([x for x in r if x]) > 1 and [m.fold(x) for x in r if x] == [m.fold(h) for h in rows[first] if h]
     monday = "subitems" in names or any(h.startswith("item id (auto") for h in names) or any(again(r) for r in rows[at + 1:])
-    above = [" ".join(x for x in r if x) for r in rows[:at - (1 if heads != rows[at] and not low else 0)] if any(r)]
+    above = [" ".join(x for x in r if x) for r in rows[:at - joined] if any(r)]
     lone = [next(x for x in r if x) for r in rows[:at] if sum(map(bool, r)) == 1]
     board = group = None
     if monday and lone:
@@ -565,9 +600,12 @@ def tables(m, rows, extra, tell, merged=()):
         blank, bare = False, []
         row = {"_group": group, "_board": board, "_line": i - start, "_row": i + 1, "_h": {}}
         hs, ks, ns = sub if sub and not r[0] else (heads, fields, order)
+        empty = {}
         for n in ns:
             v = r[n] if n < len(r) else ""
             k = ks[n]
+            if not v and k and hs[n]:
+                empty.setdefault(k, hs[n])
             if m.fold(v) in ERRORS:
                 tell["errors"].append(v)
                 v = ""
@@ -583,6 +621,8 @@ def tables(m, rows, extra, tell, merged=()):
             elif k and k not in row:
                 row[k] = v
                 row["_h"][k] = h
+                if k in empty and k not in ("after", "blocks", "skip", "notes", "key"):
+                    tell["instead"].append("'%s' for a blank '%s'" % (h, " ".join(empty[k].split())))
             elif k != "skip":  # no field for it, or a second column for one thing: kept under its own name
                 name = "x:" + h
                 while name in row:
@@ -842,9 +882,11 @@ def _rows_of(m, path, extra, tell):
     if not code and b"\0" in raw[:4000]:
         raise m.Stop("That isn't a table. A CSV, Excel, or Asana or Trello JSON export will work.")
     text = raw.decode(code or ("utf-8-sig" if _utf8(raw) else "cp1252"), "replace")
+    if not code and not _utf8(raw):
+        tell["western"].append(next((x.strip()[:60] for x in re.split(r"[\r\n,;\t]", text) if re.search(r"[^\x00-\x7f]", x)), ""))
     if text.lstrip()[:1] in "{[" and text.lstrip():
         try:
-            d = json.loads(text)
+            d = swept(m, json.loads(text))
         except ValueError as e:
             raise m.Stop("That JSON is damaged: %s" % e)
         if isinstance(d, dict) and isinstance(d.get("cards"), list) and isinstance(d.get("lists"), list):
@@ -857,9 +899,17 @@ def _rows_of(m, path, extra, tell):
     said = re.match(r"sep=(.)\r?\n", text)  # a line Excel understands
     text = text[said.end():] if said else text
     csv.field_size_limit(10 ** 8)
-    rows = [[set_in(c) for c in r] for r in csv.reader(io.StringIO(text.replace("\0", ""), newline=""), delimiter=said[1] if said else separator(text))]
+    rows = [[set_in(QUOTED.sub("", m.CONTROL.sub("", c))) for c in r] for r in csv.reader(io.StringIO(text.replace("\0", ""), newline=""), delimiter=said[1] if said else separator(text))]
     out = tables(m, rows, extra, tell)
     return out, "Asana" if "Section/Column" in text[:2000] else "Trello" if "Card ID" in text[:200] else "table", name, []
+
+
+QUOTED = re.compile(r"^'(?=[=+@\t-])")  # what our export, and other tools, put before a text so that Excel doesn't run it
+
+
+def swept(m, x):
+    """What was in the JSON, without the characters nobody types: some of them can rewrite a terminal."""
+    return m.CONTROL.sub("", x) if isinstance(x, str) else [swept(m, y) for y in x] if isinstance(x, list) else {m.CONTROL.sub("", k): swept(m, y) for k, y in x.items()} if isinstance(x, dict) else x
 
 
 def _utf8(raw):
@@ -872,15 +922,17 @@ def _utf8(raw):
 
 def split_names(P, s):
     """The first person named, and the rest. "Nair, Priya" can't be told from two people, unless we know them."""
+    if "," in s and "&" not in s and any(p["f"].get("name", "").lower() == s.strip().lower() for p in P.S.kinds.get("person", {}).values() if not p["f"].get("deleted")):
+        return s.strip(), []
     s = re.sub(r"\s*\[?\b\d+(?:\.\d+)?%\]?", "", s).strip()  # Project writes "Ana[50%]", our export "Ana 50%", ClickUp "[Ana, Ben]"
     xs = [x.strip().lstrip("@") for x in re.split(r"[,;/\n+]|\s&\s|\sand\s", s[1:-1] if s[:1] + s[-1:] == "[]" else s) if x.strip()]
     return (xs[0], xs[1:]) if xs else (None, [])
 
 
-def brought(P):
+def brought(m, P):
     """What imports have written so far: {id: (fields, the source it last came from)}."""
     out = {}
-    for e in P.events:
+    for e in m.undone(P.events)[2]:  # an update that was undone may come in again
         if str(e.get("src") or "").startswith("import "):
             f = dict(out.get(e["id"], ({}, ""))[0])
             for k, v in e["f"].items():
@@ -915,7 +967,7 @@ def deals(m, P, a, d):
     text = lambda v, n=500: " ".join(m.CONTROL.sub(" ", str(v)).split())[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
     listed = lambda v: [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
     maker, src, hashed = text(d.get("from"), 60) or "somewhere", "import " + os.path.basename(a.file), lambda p, *xs: p + hashlib.sha256("|".join(("handoff",) + xs).encode("utf-8", "replace")).hexdigest()[:12]
-    xs, off, was = listed(d.get("deals")), m.unmade(P.events), brought(P)
+    xs, off, was = listed(d.get("deals")), m.unmade(P.events), brought(m, P)
     if not isinstance(d.get("deals"), list):
         raise m.Stop("That file has no list of deals in it.")
     count = collections.Counter(m.fold(text(x.get("status"))) or "without a status" for x in xs)
@@ -1063,7 +1115,7 @@ def deals(m, P, a, d):
                 mail = text(x.get("owner_email"), 200) if m.fold(who) == m.fold(text(x.get("owner"))) else ""
                 try:
                     revive(m, P, [{"owner": who, "email": mail, "_id": j}], off, src)
-                    f["owner"] = P.person("%s <%s>" % (who, mail) if re.match(r"^[^\s<>]+@[^\s<>]+$", mail) else who, make=True)
+                    f["owner"] = person(m, P, "%s <%s>" % (who, mail) if re.match(r"^[^\s<>]+@[^\s<>]+$", mail) else who, [y for y in (was.get(j, ({}, ""))[0].get("owner"),) if y])
                 except m.Stop as e:
                     ask.append("'%s': %s" % (f["title"], e))
                     f["x:Owner"] = who
@@ -1158,7 +1210,51 @@ def handoff(path):
     return d if isinstance(d, dict) and isinstance(d.get("format"), str) and d["format"].strip().lower().startswith("handoff") else None
 
 
+def person(m, P, s, here=()):
+    """Who a name in the file is: `here` are the ids that the task has had from this file, and a name that fits one of them is that one, whatever happened to them since.
+    Then somebody who is here, then somebody who had that name before they were renamed here, then somebody new."""
+    k, mail = m.fold(re.sub(r"\s*<.*", "", s)), m.fold((re.findall(r"<([^<>]*)>$", s) or [s])[0])
+    if not hasattr(P, "once_called"):
+        P.once_called = {}
+        for e in P.events:
+            if e["k"] == "person" and isinstance(e["f"].get("name"), str):
+                P.once_called.setdefault(m.fold(e["f"]["name"]), {})[e["id"]] = 1
+    other = lambda i: "@" in mail and mail != m.fold(P.S[i]["f"].get("email") or mail)  # the same name, and another address
+    crowd = lambda i: re.search(r"[&/+]", m.label(P.S[i])) and m.fold(m.label(P.S[i])) != k  # "Ana & Ben", read as one person once: Ana is not that one
+    for whole_ in (True, False):
+        for i in [i for i in here if i in P.S and not other(i) and not crowd(i)]:
+            x = P.S[i]
+            if ("@" in mail and mail == m.fold(x["f"].get("email", "")) or i in P.once_called.get(k, ()) if whole_ else m.fold(m.label(x)).split()[:1] == [k]):
+                return i
+    try:
+        i, new = P.person(s), False
+    except m.Stop as e:
+        if str(e).startswith("Which"):
+            raise
+        i, new = next((i for i in P.once_called.get(k, ()) if not P.S[i]["f"].get("deleted") and not other(i)), None), True
+        if i:
+            say = "read '%s' as %s, who had that name here before" % (re.sub(r"\s*<.*", "", s), m.label(P.S[i]))
+            P.notes += [say] if say not in P.notes else []
+            return i
+    old = None if new else m.label(P.S[i])
+    if old and crowd(i):
+        name = re.sub(r"\s*<.*", "", s)
+        if i not in P.once_called.get(k, ()):
+            i = P.person_id(s, None)
+            i = m.new_id("p") if i in P.S else i
+        P.put("person", i, {"name": name})
+        P.notes.append("new person: " + name if not P.S0.get(i) else "%s is called %s again" % (old, name))
+        P.once_called.setdefault(k, {})[i] = 1
+        return i
+    i = P.person(s, make=True)
+    if old and m.label(P.S[i]) != old:
+        P.notes.append("%s is called %s now" % (old, m.label(P.S[i])))
+    P.once_called.setdefault(m.fold(m.label(P.S[i])), {})[i] = 1
+    return i
+
+
 def run(m, P, a):
+    P.person_id = lambda name, mail: "p_" + hashlib.sha256(m.fold(mail or name).encode("utf-8", "replace")).hexdigest()[:12]  # two people who bring the same file in, each in a copy of the folder, make one Ana and not two
     d = handoff(a.file)
     if d:
         return deals(m, P, a, d)
@@ -1196,6 +1292,12 @@ def run(m, P, a):
                 x, _, y = v.partition(part)
                 if y and when(x, False, NOW)[0] and when(y, False, NOW)[0] and not x.isdigit() or y and SLASHED.match(x) and SLASHED.match(y):
                     r["start"], r["due"] = x, y
+    for r in rows if tell["ours"] else ():
+        if r.get("_pid"):
+            r["parent"] = r.pop("_pid")
+        if r.get("_aids"):
+            r["gaps"] = r.pop("_aids")
+            r["after"] = "; ".join(m.GAP_SAID.match(x)["name"] for x in r["gaps"].split("; "))
     slashed = [x for x in (SLASHED.match(str(r.get(k) or "")) for r in rows for k in ("due", "start", "done_at")) if x]
     first, second = [x for x in slashed if int(x[1]) > 12], [x for x in slashed if int(x[2]) > 12]
     short = [x for x in (re.match(r"^(\d{1,2})/(\d{1,2})$", str(r.get(k) or "").strip()) for r in rows for k in ("due", "start", "done_at")) if x]
@@ -1204,6 +1306,17 @@ def run(m, P, a):
     dots = any("." in x[0] for x in slashed)
     dmy = len(first) > len(second) or not second and (wrong[1] < wrong[0] or not wrong[1] and (foreign or dots or any(int(x[1]) > 12 for x in short)))
     unsure = slashed and not first and not second and not foreign and not dots
+    ends = [(r, day(r.get("done_at"), dmy)) for r in rows if day(r.get("done_at"), dmy)]
+    ahead = [r for r, d in ends if d > m.iso(P.today + 1)]
+    if len(ahead) * 5 > len(ends):  # days still to come: this column says when it should be finished
+        dues, h = any(r.get("due") for r in rows), ahead[0]["_h"].get("done_at", "Done") if ahead[0].get("_h") else "Done"
+        for r, d in ends:
+            r["x:" + h if dues else "due"] = r.pop("done_at")
+        tell["ahead"].append("days still to come under '%s', so it was read as %s, and not as the day work was finished. If it is: undo, and correct those days in the file" % (h, "text: there is a due date already" if dues else "the promised day"))
+    elif ahead:
+        for r in ahead:
+            r["x:" + r["_h"].get("done_at", "Done")] = r.pop("done_at")
+        tell["ahead"].append("finished on a day still to come, so not counted as finished: %s" % "; ".join(r["title"] for r in ahead[:8]))
     full_ = sorted(filter(None, (day(r.get(k), dmy) for r in rows for k in ("due", "start"))))
     near = date.fromisoformat(full_[len(full_) // 2]) - timedelta(60) if full_ else NOW  # a date without a year belongs with the others in the file
     shown = lambda xs: ", ".join(list(dict.fromkeys(xs))[:6]) + (" and more" if len(dict.fromkeys(xs)) > 6 else "")
@@ -1272,9 +1385,11 @@ def run(m, P, a):
         home = key or "|".join([board(r), str(r.get("_group") or r.get("section") or ""), str((r.get("_under") or {}).get("title", "")), r["title"]])
         n = seen[home] = seen.get(home, 0) + 1
         r["_id"] = "t_" + hashlib.sha256(("%s|%s" % (home, n)).encode()).hexdigest()[:12]
+        if key in P.S and OUR_ID.match(key) and P.S[key]["k"] == "task":  # this plan's own export has come back
+            r["_id"], r["_own"] = key, True
         ids.setdefault(m.fold(r["title"]), []).append(r)
     src = "import " + os.path.basename(a.file)
-    was, by = brought(P), {}  # what earlier imports wrote, to tell a change in the file from a change made here
+    was, by = brought(m, P), {}  # what earlier imports wrote, to tell a change in the file from a change made here
     here = {r["_id"] for r in rows}
     off, back, left = m.unmade(P.events), [], []  # in the bin because an import was undone: they may come in again
     for i, (f, where) in was.items():
@@ -1347,6 +1462,7 @@ def run(m, P, a):
                 i += 1
         return out
     revive(m, P, rows, off, src)
+    a.statuses = a.statuses or bool(tell["ours"])  # it says what kind each of them is
     theirs = own_statuses(m, P, a, rows)
     pcs = [str(r["percent"]) for r in rows if r.get("percent")]
     parts_of_one = bool(pcs) and all(re.match(r"^[01](?:[.,]\d+)?$", x) for x in pcs)  # 0.5 for 50%, as Excel saves it
@@ -1367,6 +1483,15 @@ def run(m, P, a):
             x = look(m_["name"], r) if m_ else None
             if x and x["_id"] in needs.get(r["_id"], {}):
                 needs[r["_id"]][x["_id"]] = m.gap_stored(m_["head"], m_["sign"], int(m_["n"] or 0), "calendar" in (m_["cal"] or ""))
+    names = []
+    for r in rows:
+        if not (P.S.get(r["_id"], {"f": {}})["f"].get("deleted") and r["_id"] not in off):
+            had, mail = was.get(r["_id"], ({}, ""))[0], str(r.get("email") or "").strip()
+            xs = split_names(P, r["owner"]) if r.get("owner") else (r.get("email"), [])
+            names += [(x if n or "@" not in mail or "@" in x else "%s <%s>" % (x, mail), [i for i in [had.get("owner")] + [i for i, _ in had.get("with") or ()] if i]) for n, x in enumerate([xs[0]] + xs[1]) if x and m.fold(x) not in NOBODY]
+    for x, had in sorted(names, key=lambda x: ("<" not in x[0], len(x[0].split()) < 2)):  # whole names first, so that "Sam" is not taken for the first Sam Hill when there is a Sam Ortiz further down
+        with contextlib.suppress(m.Stop):
+            person(m, P, x, had)
     for r in rows:
         b, old = board(r), P.S.get(r["_id"])
         if old and old["f"].get("deleted") and r["_id"] not in off:  # somebody deleted it
@@ -1379,15 +1504,19 @@ def run(m, P, a):
             if at and not at["f"].get("deleted") and m.fold(m.label(at)) != m.fold(b) and m.fold(m.label(at)) in map(m.fold, in_):  # it came in with another of its projects, and stays there
                 b, r["_stays"] = m.label(at), True
             tell["several"].append("'%s' in %s (there also in %s)" % (r["title"], b, ", ".join(x for x in in_ if m.fold(x) != m.fold(b))))
-        if m.fold(b) not in projects:
-            projects[m.fold(b)] = i = "pr_" + hashlib.sha256(m.fold(b).encode()).hexdigest()[:12]
+        then = was.get(r["_id"], ({}, ""))[0]
+        had = [i for f in (then, old["f"] if old else {}) for i in [f.get("owner")] + [y for y, _ in f.get("with") or ()] if i]
+        i = "pr_" + hashlib.sha256(m.fold(b).encode()).hexdigest()[:12]
+        stays = r.get("_own") and not r.get("project") or old and not old["f"].get("deleted") and old["f"].get("project") != i == then.get("project")  # it was moved here, so where it was isn't needed
+        if m.fold(b) not in projects and not stays:
+            projects[m.fold(b)] = i
             if i not in P.S:
                 P.put("project", i, {"name": b[:300]}, src)
             elif P.S[i]["f"].get("deleted"):
                 P.put("project", i, {"name": b[:300], "deleted": None}, src)
             made.append(b)
         x_ = lambda k, v: f.setdefault("x:" + k, m.CONTROL.sub("", str(v))[:5000])  # what has no field is kept as text
-        f = {"title": r["title"][:2000], "project": projects[m.fold(b)]}
+        f = {"title": r["title"][:2000], "project": projects.get(m.fold(b)) or (old["f"].get("project") if r.get("_own") else i)}
         sec = r.get("section") or r.get("_group")
         if sec and m.fold(sec) not in ("untitled section", "(no section)"):
             f["section"] = str(sec)[:300]
@@ -1409,6 +1538,7 @@ def run(m, P, a):
         s = "" if s in BLANK else s
         s = s if s in DONE or s in m.ALIAS or s in ABROAD else re.sub(r"^[\W_]+|[\W_]+$", "", s) or s  # "\U0001f7e2 Done"
         ticked = m.fold(r.get("done_at") or "")
+        ticked = ticked if ticked in DONE | TICKS | UNTICKED else re.sub(r"^[\W_]+|[\W_]+$", "", ticked) or ticked
         finished = ticked and read(r["done_at"], "done_at")
         pc = re.match(r"^(\d+(?:[.,]\d+)?) ?%?$", str(r.get("percent") or ""))
         pc = float(pc[1].replace(",", ".")) * (100 if parts_of_one else 1) if pc else None
@@ -1425,6 +1555,8 @@ def run(m, P, a):
             tell["ended"].append(told)
         if ticked and not finished and ticked not in DONE | TICKS | UNTICKED:
             x_(r.get("_h", {}).get("done_at", "Done"), r["done_at"])
+            if s not in DONE:
+                tell["unsure"].append(str(r["done_at"])[:40])
         if pc and pc < 100 and s2 not in ("waiting", "done"):
             s2 = "doing"
         if pc and pc != 100:
@@ -1433,6 +1565,9 @@ def run(m, P, a):
             x_("% complete", r["percent"])
         if s2 in m.STATUS:
             f["status"] = s2
+        if finished and s and s not in DONE | CLOSED and m.ALIAS.get(s, ABROAD.get(s, s)) in m.STATUS:
+            x_("Status", told)
+            tell["against"].append("'%s' (%s)" % (r["title"], told))
         if ours and own["kind"] == s2:
             own["id"] = own["id"] or P.define(own["name"], {"kind": s2}, "import " + os.path.basename(a.file))
             P.notes = [n for n in P.notes if not n.startswith("status: ")]  # said below, with how many
@@ -1450,7 +1585,7 @@ def run(m, P, a):
         elif who:
             mail = str(r.get("email") or "").strip()
             try:
-                f["owner"] = P.person("%s <%s>" % (who, mail) if "@" in mail and "@" not in who else who, make=True)
+                f["owner"] = person(m, P, "%s <%s>" % (who, mail) if "@" in mail and "@" not in who else who, had)
             except m.Stop as e:
                 bad.append("'%s': %s" % (r["title"], e))
                 x_("Owner", who)
@@ -1461,7 +1596,7 @@ def run(m, P, a):
                 try:
                     if m.fold(x) in NOBODY:
                         raise m.Stop("'%s' is no one person, so it is kept as text" % x)
-                    p = P.person(x, make=True)
+                    p = person(m, P, x, had)
                     if p not in [f.get("owner")] + [y for y, _ in f.get("with", ())]:
                         f.setdefault("with", []).append([p, n if 0 < n <= 100 else 100])
                 except m.Stop as e:
@@ -1489,12 +1624,20 @@ def run(m, P, a):
             f["prio"] = "high" if p in HIGH else "low"
         if p and p not in ("high", "medium", "normal", "low", "none", "500"):  # P0 and P1 are both high here, and not the same thing to them
             x_("Priority", r["prio"])
-        if re.match(r"^(?:[A-Za-z][\w ]{0,9}[-_ #]?)?\d{1,6}$", str(r.get("key") or "")) and r.get("_h", {}).get("key"):  # the number people know it by
+        if re.match(r"^(?:[A-Za-z][\w ]{0,9}[-_ #]?)?\d{1,6}$", str(r.get("key") or "")) and r.get("_h", {}).get("key") and not OUR_ID.match(str(r["key"])):  # the number people know it by
             x_(r["_h"]["key"], r["key"])
         if r.get("wbs") and "." in str(r["wbs"]):
             x_(r["_h"]["wbs"], r["wbs"])
         if r.get("notes"):
             f["notes"] = m.CONTROL.sub("", str(r["notes"]))[:20000]
+        tell["cut"] += ["%s of '%s'" % (h, r["title"][:60]) for h, v, n in [("the name", r["title"], 2000), ("the notes", r.get("notes"), 20000)] + [(k[2:], v, 5000) for k, v in r.items() if k[:2] == "x:"] if len(str(v or "")) > n]
+        for k, v in r.items():  # what our own export has a column for
+            if k[:1] == "=":
+                try:
+                    f[k[1:]] = P.value("task", k[1:], v)
+                except m.Stop as e:
+                    bad.append("'%s': %s" % (r["title"], e))
+                    x_(r["_h"][k], v)
         up = up_of(r) or (wbs.get((board(r), r["_num"].rpartition(".")[0])) if r.get("_num") else None)
         if r.get("parent") and not up:
             bad.append("'%s' is part of '%s', which isn't in the file" % (r["title"], str(r["parent"])[:60]))
@@ -1511,7 +1654,11 @@ def run(m, P, a):
             P.put("task", r["_id"], f, src)
             new += 1
             continue
-        now, then, moved = P.S[r["_id"]]["f"], was.get(r["_id"], ({}, ""))[0], {}
+        now, moved = P.S[r["_id"]]["f"], {}
+        if r.get("_own"):  # its comments are here already
+            f.pop("x:Comments", None)
+            if "after" in f and set(f["after"]) == {x for x in now.get("after") or () if x in P.S}:  # a repeating task can wait for a round that isn't made yet, which no file can name
+                f["after"] = now["after"]
         if now.get("deleted"):
             moved["deleted"] = None
             back.append(r["_id"])
@@ -1522,13 +1669,21 @@ def run(m, P, a):
             f["section"] = now.get("section")
         if "done_at" in f and not finished and then.get("status") == "done":  # the day we took for it the first time
             f["done_at"] = then.get("done_at")
+        both = "is not the same here and in the file" if r.get("_own") and not then else "was changed here and in the file"
         for k in list(dict.fromkeys(list(f) + list(then))):
             if f.get(k) == then.get(k) or f.get(k) == now.get(k):
                 continue
             if now.get(k) == then.get(k):
                 moved[k] = f.get(k)
             else:
-                bad.append("'%s': %s was changed here and in the file; left as it is here (the file says %s)" % (r["title"], k, str(m.label(P.S[f[k]]) if f.get(k) in P.S else f.get(k) or "nothing")[:80]) if not isinstance(f.get(k), list) else "'%s': %s was changed here and in the file; left as it is here" % (r["title"], "who helps" if k == "with" else "what it waits for"))
+                bad.append("'%s': %s %s; left as it is here (the file says %s)" % (r["title"], k, both, str(m.label(P.S[f[k]]) if f.get(k) in P.S else f.get(k) or "nothing")[:80]) if not isinstance(f.get(k), list) else "'%s': %s %s; left as it is here" % (r["title"], "who helps" if k == "with" else "what it waits for", both))
+        if "status" in f or "status" in then:
+            if f.get("status") != then.get("status") and now.get("status") not in (then.get("status"), f.get("status")):  # what goes with a status stays with it
+                moved = {k: v for k, v in moved.items() if k not in ("done_at", "word", "x:Status")}
+        a_, z_ = [moved.get(k, now.get(k)) for k in ("start", "due")]
+        if a_ and z_ and a_ > z_ and ("start" in moved) != ("due" in moved):  # one of the two was changed here
+            k = "start" if "start" in moved else "due"
+            bad.append("'%s': %s is %s in the file, and with the %s it has here it would start after it is due; left as it is here" % (r["title"], k, moved.pop(k), "due date" if k == "start" else "start"))
         if moved:
             P.put("task", r["_id"], moved, src)
             changed += r["_id"] not in back[-1:]
@@ -1580,6 +1735,12 @@ def run(m, P, a):
         if tell[k]:
             xs = list(dict.fromkeys(" ".join(x.split()) for x in tell[k]))
             print("  " + (say % ("; ".join(xs[:8])[:900] + (" and %d more" % (len(xs) - 8) if len(xs) > 8 else ""))).replace("no name:", "no name (%d):" % len(xs) if k == "nameless" else "no name:"))
+    if any(r.get("_own") for r in rows):
+        print("  this file was written by this plan. What is here stays as it is here, and anything the file has otherwise is listed below")
+    for k, say in (("ahead", "%s"), ("instead", "one column was blank, so another was read: %s"), ("unsure", "can't tell whether this means finished, so counted as not: %s"), ("against", "counted as finished, by the day it was completed, though the status says otherwise: %s"),
+                   ("cut", "longer than fits here, so the end is cut off: %s"), ("western", "the file isn't saved as UTF-8 and was read as Western European. If this looks wrong, save it as CSV UTF-8 and import that: %s")):
+        if tell[k]:
+            print("  " + say % shown(tell[k]))
     if tell["archived"]:
         print("  %s archived there, left out: %s" % (m.many(len(tell["archived"]), "task"), shown(tell["archived"])))
     if tell["year"]:

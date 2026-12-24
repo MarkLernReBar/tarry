@@ -14,7 +14,7 @@ for, who is away and which days are worked). app/core.js computes the same forec
 
 Standard library only. No network access. Python 3.8+.
 """
-import argparse, contextlib, difflib, functools, hashlib, io, json, os, re, secrets, shutil, sys, unicodedata
+import argparse, collections, contextlib, difflib, functools, hashlib, io, json, os, re, secrets, shutil, sys, unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 VERSION = "0.5.0"
@@ -940,10 +940,13 @@ class Plan:
             raise Stop("Nobody called '%s' here.%s" % (v, " Did you mean %s?" % near[0].title() if near else ""))
         m = re.match(r"^(.*?)\s*<?([^\s<>]+@[^\s<>]+)>?$", str(v).strip())
         name, mail = (m[1].strip() or m[2].split("@")[0].replace(".", " ").title(), m[2].lower()) if m else (str(v).strip(), None)
-        i = new_id("p")
+        i = self.person_id(name, mail)
+        i = new_id("p") if i in self.S else i
         self.put("person", i, {"name": name, **({"email": mail} if mail else {})})
         self.notes.append("new person: %s" % name)
         return i
+
+    person_id = staticmethod(lambda name, mail: new_id("p"))  # an import works it out from the name
 
     def find(self, ref, kinds=("task", "project", "person"), gone=False):
         ref = str(ref).strip()
@@ -2615,7 +2618,14 @@ def cmd_export(P, a):
     comes = any(t["f"].get("every") for t in live(P.S, "task"))
     head += ["Repeats"] if comes else []
     pace = lambda v: "every " + ("" if v[:-1] == "1" else v[:-1] + " ") + {"d": "day", "w": "week", "m": "month"}[v[-1]] + ("" if v[:-1] == "1" else "s")
-    head += [k[2:] + (" (yours)" if k[2:] in head else "") for k in own]
+    more = [(h, k) for h, k in (("Waiting On", "waiting_on"), ("Waiting Until", "until"), ("Began", "begun"), ("Days Left", "left"), ("Left As Of", "left_at")) if any(k in t["f"] for t in live(P.S, "task"))]
+    head += [h for h, _ in more]
+    called = collections.Counter(fold(label(t)) for t in live(P.S, "task"))
+    twins = any(called[fold(label(P.S[i]))] > 1 or ";" in label(P.S[i]) for t in live(P.S, "task") for i in (t["f"].get("after") or []) + [t["f"].get("parent")] if i in P.S)
+    head += ["Parent ID", "Blocked By IDs"] if twins else []  # a name that two tasks have doesn't say which, and one with a ; reads as two
+    taken = {"Repeats", "Helpers", "Status Kind", "Blocked By with Gaps", "Waiting On", "Waiting Until", "Began", "Days Left", "Left As Of", "Parent ID", "Blocked By IDs"} | set(head)
+    head += [k[2:] + (" (yours)" if k[2:] in taken else "") for k in own]
+    ids_of = lambda f: [f["parent"] if f.get("parent") in P.S else "", "; ".join(" ".join(filter(None, (i, gap_short(f["gap:" + i]) if "gap:" + i in f else ""))) for i in f.get("after") or () if i in P.S)]
     lab = lambda i: label(P.S[i]) if i in P.S else ""
     said = {}
     for n in live(P.S, "note"):
@@ -2624,7 +2634,7 @@ def cmd_export(P, a):
     for t in live(P.S, "task"):
         f, r = t["f"], F[t["id"]]
         rows.append([t["id"], label(t), f.get("section", ""), stage(P.S, t)["name"], P.owner(t) or "", P.S[f["owner"]]["f"].get("email", "") if f.get("owner") in P.S else "", f.get("start", ""), f.get("due", ""), f.get("done_at", ""), f.get("days", ""), f.get("lead", ""),
-                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + (["; ".join(label(P.S[i]) + ("" if n == 100 else " %g%%" % n) for i, n in helpers(P.S, t))] if crewed else []) + ([SAY[st(t)]] if kinds else []) + ([pace(f["every"]) if f.get("every") and st(t) != "done" else ""] if comes else []) + [f.get(k, "") for k in own])
+                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + (["; ".join(label(P.S[i]) + ("" if n == 100 else " %g%%" % n) for i, n in helpers(P.S, t))] if crewed else []) + ([SAY[st(t)]] if kinds else []) + ([pace(f["every"]) if f.get("every") and st(t) != "done" else ""] if comes else []) + [f.get(k, "") for _, k in more] + (ids_of(f) if twins else []) + [f.get(k, "") for k in own])
     if a.out and a.out.lower().endswith(".xlsx"):
         sheet(a.out, head, rows)
     else:
