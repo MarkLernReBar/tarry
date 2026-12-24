@@ -257,13 +257,13 @@
             await send(() => db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) }))
             learn(c.events)
             pending = pending.filter((p) => p !== c.events)
-            if (said) toast(said, 'Undo', () => { const u = H.undo(events, c.tx, writer()); if (u.events.length) store(u, 'Put back') })
+            if (said) toast(said, 'Undo', () => { let u; try { u = H.undo(events, c.tx, writer()) } catch (e) { return toast(e.message) } if (u.events.length) store(u, 'Put back') })
             tidy()
           } catch (e) {
             pending = pending.filter((p) => p !== c.events)
             rebuild()
             draw()
-            const x = why(e), again = () => { const t = H.stamp([...events, ...pending.flat()]); store({ tx: c.tx, events: c.events.map((v) => ({ ...v, t })) }, said) } // what was typed isn't lost
+            const x = why(e), again = () => { const t = H.stamp([...events, ...pending.flat()], c.events); store({ tx: c.tx, events: c.events.map((v) => ({ ...v, t })) }, said) } // what was typed isn't lost
             if (/permission|denied|forbidden|invalid_argument/i.test(x)) toast('Not saved: you can look at this plan but not change it. Its owner can make you a Contributor.', null, null, true)
             else if (/quota/i.test(x)) toast('Not saved: this page has no room left. Ask Claude to tidy the plan, then try again.', 'Try again', again, true)
             else toast('Not saved. Check your connection.', 'Try again', again, true)

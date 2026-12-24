@@ -158,9 +158,27 @@
     }
     return { T, after, kids: children(T) }
   }
+  /* What each task may not start before, and until when it is waiting: its own days, or those of what it is part of. */
+  const holds = (S) => S.once('holds', () => held(S))
+  function held(S) {
+    const { T } = waits(S), out = new Map()
+    for (const i of T.keys()) {
+      let start = null, until = null
+      const seen = new Set()
+      for (let j = i; T.has(j) && !seen.has(j); j = T.get(j).f.parent) {
+        seen.add(j)
+        const f = T.get(j).f, state = st(T.get(j))
+        if (state !== 'done' && start === null) start = num(f.start)
+        if (state === 'waiting' && num(f.until) !== null) until = Math.max(num(f.until), until || 0)
+      }
+      out.set(i, [start, until])
+    }
+    return out
+  }
   function pass(S, today, asap) {
-    const cal = calendar(S), { T, after, kids } = waits(S), out = new Map(), busy = new Set()
+    const hold = holds(S), cal = calendar(S), { T, after, kids } = waits(S), out = new Map(), busy = new Set()
     const needs = (i) => [...after.get(i), ...(kids.get(i) || [])]
+    const wanted = new Set([...T.values()].flatMap((t) => t.f.after || [])) // something that others wait for has a place in the plan, even with no date of its own
     const size = new Map(), did = new Map() // days of work in each task with its parts, and how many of them are behind us
     const sum = (ks, of) => ks.reduce((a, k) => a + of(k), 0)
     function work(i) {
@@ -174,7 +192,8 @@
         const f = num(t.done_at) === null ? today : num(t.done_at)
         Object.assign(r, { s: Math.min(num(t.begun) === null ? f : num(t.begun), f), f, why: 'done', eff: 0 })
       } else if (last !== null && !sized) { // a heading for its parts
-        Object.assign(r, { s: first(), f: after.get(i).filter((d) => out.has(d) && st(T.get(d)) !== 'done').reduce((a, d) => Math.max(a, out.get(d).f), Math.max(out.get(last).f, today)), why: 'dep', by: last, eff: 0 })
+        Object.assign(r, { s: first(), f: Math.max(out.get(last).f, today), why: 'dep', by: last, eff: 0 })
+        for (const d of after.get(i)) if (out.has(d) && st(T.get(d)) !== 'done' && out.get(d).f > r.f) Object.assign(r, { f: out.get(d).f, by: d })
       } else {
         let n = t.days
         if (n === undefined) n = start !== null && due !== null && start <= due ? Math.max(1, cal.count(start, due, who)) : 1
@@ -189,26 +208,26 @@
             f = t.left ? cal.span(b, Math.ceil(t.left), who) : b
             r.eff = t.left
           } else if (lead) {
-            f = s + lead - 1
+            f = Math.max(s, start || 0) + lead - 1
             r.eff = 0
           } else if (!own(t, 'days') && due !== null) {
-            f = due
+            f = Math.max(due, start || 0)
             r.eff = 1
           } else {
-            f = n ? cal.span(s, Math.ceil(n), who) : s
+            f = n ? cal.span(Math.max(s, start || 0), Math.ceil(n), who) : Math.max(s, start || 0)
             r.eff = own(t, 'days') ? t.days : 1
           }
-          Object.assign(r, { s, f: Math.max(f, cal.step(today, who)), why: 'begun' })
+          Object.assign(r, { s, f: Math.max(f, lead && !own(t, 'left') ? today : cal.step(today, who)), why: 'begun' })
         } else {
           const gap = n || lead ? 1 : 0
           let s = today, f
-          if (start !== null && start > s) { s = start; r.why = 'start' }
-          const until = state === 'waiting' ? num(t.until) : null
+          const [begin, until] = hold.get(i)
+          if (begin !== null && begin > s) { s = begin; r.why = 'start' }
           if (until !== null && until > s) { s = until; r.why = 'until' }
           for (const d of after.get(i))
             if (out.has(d) && st(T.get(d)) !== 'done' && out.get(d).f + gap > s) { s = out.get(d).f + gap; r.why = 'dep'; r.by = d }
           if (due !== null && start === null && !asap) {
-            const b = lead ? due - lead + 1 : n ? cal.span(due, Math.ceil(n), who, -1) : due
+            const b = lead ? cal.step(due - lead + 1, null, -1) : n ? cal.span(due, Math.ceil(n), who, -1) : due
             if (b > s) { s = b; r.why = 'due'; r.by = null }
           }
           if (lead) { s = cal.step(s); f = s + lead - 1 } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
@@ -219,26 +238,27 @@
           if (out.get(last).f > r.f) Object.assign(r, { f: out.get(last).f, why: 'dep', by: last })
         }
         if (mine.length) r.eff = Math.max(0, r.eff - (own(t, 'left') ? sum(mine, (k) => size.get(k) - did.get(k)) : inside)) // the parts are counted by themselves, for whoever does them
+        if (state === 'doing' && !own(t, 'left')) r.eff = Math.min(r.eff, cal.count(Math.max(r.s, today), r.f, who)) // what is behind us is no work any more
       }
       size.set(i, t.lead ? 0 : own(t, 'days') ? Math.max(t.days, inside) : mine.length ? inside : 1)
       did.set(i, state === 'done' ? size.get(i) : mine.length ? Math.min(size.get(i), behind) : state === 'doing' ? Math.max(0, size.get(i) - cal.count(Math.max(r.s, today), r.f, who)) : 0)
-      r.dated = state === 'done' || due !== null || start !== null || r.est || r.why !== 'today' || needs(i).length > 0
+      r.dated = state === 'done' || due !== null || hold.get(i)[0] !== null || r.est || r.why !== 'today' || needs(i).length > 0 || wanted.has(i)
       r.late = due !== null && r.f > due
       out.set(i, r)
     }
     for (const i of [...T.keys()].sort(cmp)) {
-      const stack = [i]
+      const stack = [i], more = new Map()
       while (stack.length) {
         const j = stack[stack.length - 1]
         if (out.has(j)) { stack.pop(); busy.delete(j); continue }
         busy.add(j)
-        const next = needs(j).find((d) => !out.has(d) && !busy.has(d))
+        if (!more.has(j)) more.set(j, needs(j).values())
+        let next
+        for (let d; (d = more.get(j).next().value) !== undefined;) if (!out.has(d) && !busy.has(d)) { next = d; break }
         if (next === undefined) work(j)
         else stack.push(next)
       }
     }
-    const wanted = new Set([...T.values()].flatMap((t) => t.f.after || []))
-    for (const [i, r] of out) if (!r.dated) r.dated = wanted.has(i)
     return out
   }
 
@@ -357,9 +377,26 @@
     }
     return false
   }
-  function nextDate(every, due, today) {
+  /* A repeating task's first id, and which time round this one is. */
+  function turn(i) {
+    const m = /^([^]+)~(\d{1,9})$/.exec(i)
+    return m ? [m[1], parseInt(m[2], 10)] : [i, 1]
+  }
+  /* The day of the month a repeating task is meant for: one for the 31st goes back to the 31st after a short month. */
+  function monthDay(S, t) {
+    const date = (d) => new Date(d * 864e5).getUTCDate()
+    let [base, n] = turn(t.id), d = num(t.f.due), day = d === null ? null : date(d)
+    while (d !== null && n > 1 && date(d + 1) === 1) {
+      n--
+      const old = S.get(n > 1 ? base + '~' + n : base)
+      d = old ? num(old.f.due) : null
+      if (d !== null) day = Math.max(day, date(d))
+    }
+    return day
+  }
+  function nextDate(every, due, today, on) {
     const n = parseInt(every, 10), u = every.slice(-1), first = due === null ? today : due
-    const a = new Date(first * 864e5), y = a.getUTCFullYear(), m0 = a.getUTCMonth(), day = a.getUTCDate()
+    const a = new Date(first * 864e5), y = a.getUTCFullYear(), m0 = a.getUTCMonth(), day = on || a.getUTCDate()
     for (let k = 1; ; k++) {
       let d
       if (u === 'm') {
@@ -377,9 +414,15 @@
     root.crypto.getRandomValues(a)
     return p + '_' + [...a].map((x) => ABC[x % 30]).join('')
   }
-  function stamp(events) {
-    const now = new Date().toISOString().slice(0, 23) + '000Z', last = events.reduce((m, e) => (sound(e) && e.t > m ? e.t : m), '')
-    if (now > last || last > new Date(Date.now() + 864e5).toISOString()) return now
+  /* The time for a change: after all we have seen, unless a clock was far ahead; and always after what was last said about the same things. */
+  function stamp(events, made = []) {
+    const now = new Date().toISOString().slice(0, 23) + '000Z', soon = new Date(Date.now() + 864e5).toISOString(), ids = new Set(made.map((e) => e.id))
+    const last = events.reduce((m, e) => (sound(e) && e.t > m && (e.t <= soon || ids.has(e.id)) ? e.t : m), '')
+    if (now > last) return now
+    if (Number.isNaN(Date.parse(last.slice(0, 19) + 'Z')) || last > '9999-12-31T23:59:59') { // not a real time, so a damaged line: the next in order will do
+      const n = String(BigInt(last.replace(/\D/g, '')) + 1n).padStart(20, '0')
+      return n.length > 20 ? last : n.replace(/^(....)(..)(..)(..)(..)(..)(.{6})$/, '$1-$2-$3T$4:$5:$6.$7Z')
+    }
     const us = parseInt(last.slice(20, 26), 10) + 1
     return us < 1e6 ? last.slice(0, 20) + String(us).padStart(6, '0') + 'Z' : new Date(Date.parse(last.slice(0, 19) + 'Z') + 1000).toISOString().slice(0, 19) + '.000000Z'
   }
@@ -412,16 +455,20 @@
         f[n] = v
       }
       if (k === 'task') {
-        if (f.waiting_on && !own(f, 'status')) f.status = 'waiting'
+        if ((f.waiting_on || f.until) && !own(f, 'status')) f.status = 'waiting'
         if (f.left && !own(f, 'status') && (old.status || 'todo') !== 'doing') f.status = 'doing'
         if (own(f, 'left')) f.left_at = f.left === null ? null : iso(today)
         if (f.left === 0) throw new Stop('No work left means it is done')
         if (own(f, 'status') && f.status !== (old.status || 'todo')) {
           if (f.status === 'done') { if (!own(f, 'done_at')) f.done_at = iso(today) } else if (old.done_at) f.done_at = null
-          if (f.status === 'doing' && !old.begun && !own(f, 'begun')) f.begun = iso(today)
+          if (f.status === 'doing') {
+            if (!own(f, 'begun') && (!old.begun || (old.status !== 'done' && !own(old, 'left') && !own(f, 'left')))) f.begun = iso(today) // taken up again: the days in between were no work
+            if (own(old, 'left') && !own(f, 'left_at')) f.left_at = iso(today)
+            if (old.start > iso(today) && !own(f, 'start')) f.start = null // it has started, whatever was planned
+          }
           if (old.status === 'waiting') for (const n of ['waiting_on', 'until']) if (!own(f, n)) f[n] = null
         }
-        else if (f.done_at) throw new Stop('done_at goes with status done')
+        else if (f.done_at && old.status !== 'done') throw new Stop('done_at goes with status done')
         if (f.done_at && num(f.done_at) > today) throw new Stop(f.done_at + ' hasn\'t happened yet, so it can\'t have been finished then')
         if (f.start && f.due && f.start > f.due) throw new Stop('That starts after it is due')
       }
@@ -452,30 +499,36 @@
         if (Object.keys(f).length) put(x.k, id, f)
         const y = S.get(id)
         if (x.k === 'task' && f.status === 'done' && was !== 'done' && y.f.every) {
-          const [base, n] = id.split('~'), i = base + '~' + (parseInt(n || '1', 10) + 1)
+          const [base, n] = turn(id), i = base + '~' + (n + 1)
           const old = S.get(i)
           if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
             if (old) for (const n of Object.keys(old.f)) g[n] = null
             for (const n of ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent']) if (own(y.f, n)) g[n] = y.f[n]
-            put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today)) })
+            put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today, monthDay(S, y))) })
           }
         }
       } else throw new Stop('Unknown step: ' + op.do)
       if (id && S.get(id).k === 'task' && loop(S, id) && !loop(S0, id)) throw new Stop('Those would wait for each other forever')
     }
+    const now = stamp(events, made)
+    for (const e of made) e.t = now
     return { tx, events: made, S }
   }
   function undo(events, tx, who) {
-    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(events.filter((e) => e.tx !== tx)), made = [], touched = new Map(), t = stamp(events), nx = newId('tx')
+    const kin = new Set([tx]) // with any undoing of it, and undoing of that
+    for (const e of events.filter(sound).sort(order)) if (typeof e.src === 'string' && e.src.startsWith('undo ') && kin.has(e.src.slice(5))) kin.add(e.tx)
+    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(events.filter((e) => !kin.has(e.tx))), made = [], touched = new Map(), nx = newId('tx')
     for (const e of es) touched.has(e.id) ? Object.assign(touched.get(e.id), e.f) : touched.set(e.id, { ...e.f })
     for (const [id, fs] of touched) {
       const x = S.get(id), b = before.get(id), f = {}
       if (!x) continue
       if (!b) { if (!x.f.deleted) f.deleted = true } else
         for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
-      if (Object.keys(f).length) made.push({ t, w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
+      if (Object.keys(f).length) made.push({ t: '', w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
     }
+    const t = stamp(events, made), now = made.length ? replay([...events, ...made.map((e) => Object.assign(e, { t }))]) : S
+    for (const e of made) if (e.k === 'task' && loop(now, e.id) && !loop(S, e.id)) throw new Stop('Undoing that would make two tasks wait for each other forever. Take one of the links off first')
     return { tx: nx, events: made }
   }
 
