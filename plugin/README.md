@@ -64,7 +64,7 @@ A plan is a folder of text you own, or a private live page in your Claude accoun
 
 - **No notifications of its own.** A scheduled brief in Claude can do that job, or a connector for your chat tool.
 - **No per-person permissions.** Everyone who can use the plan sees all of it.
-- **Four statuses**: to do, doing, waiting, done. An import keeps your own as text.
+- **Your own statuses are each a kind of four**: to do, doing, waiting, done. "In review" can be a kind of doing, with a column of its own on the board. The forecast only knows the four. An import offers to bring yours along.
 - **It doesn't move work around by itself** when someone has too much. It shows you, and tries what you suggest.
 - **A forecast is as good as its sizes.** A task without one counts as a day, and it says how many do.
 - **The live page needs** a Claude plan and app that can publish artifacts with a database, and teammates who can open them.

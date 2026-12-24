@@ -31,3 +31,4 @@ jobs:
           node-version: 22
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - run: node tests/test_page.js
+      - run: node tests/test_page_status.js
