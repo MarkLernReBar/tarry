@@ -242,6 +242,16 @@
       for (const d of after.get(i)) if (out.has(d)) for (const g of gaps.has(i) ? gaps.get(i).get(d) : ['']) if (g || st(T.get(d)) !== 'done') xs.push([g ? opens(cal, out.get(d), g, size) : out.get(d).f + size, d, g])
       return xs
     }
+    /* The same for time that passes by the calendar. The day after finished work is known, and it stays that day; what is only expected can't have let it begin before today. */
+    function since(i) {
+      const xs = []
+      for (const d of after.get(i)) if (out.has(d)) for (const g of gaps.has(i) ? gaps.get(i).get(d) : ['']) {
+        const x = g ? opens(cal, out.get(d), g, 1) : out.get(d).f + 1, f = T.get(d).f, over = st(T.get(d)) === 'done'
+        const known = over ? num(f.done_at) !== null : st(T.get(d)) === 'doing' && g.startsWith('start')
+        xs.push([known ? x : over && !g ? today : Math.max(x, today), d, g])
+      }
+      return xs
+    }
     function work(i) {
       const t = T.get(i).f, who = t.owner, state = t.status || 'todo', due = num(t.due), start = num(t.start)
       const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), opened = mine.filter((k) => st(T.get(k)) !== 'done')
@@ -281,16 +291,26 @@
           }
           Object.assign(r, { s, f: Math.max(f, lead && !own(t, 'left') ? today : cal.step(today, who)), why: 'begun' })
         } else {
-          let s = today, f
-          const [begin, until] = hold.get(i)
+          let s = today, f, [begin, until] = hold.get(i), xs = lead ? since(i) : links(i, n ? 1 : 0), told = null
+          if (lead) { // a printer needs nobody here to begin: the time counts from when what it waits for let it, and not from today over and over
+            const began = state === 'waiting' ? num(t.begun) : null
+            told = state === 'waiting' ? num(t.until) : null
+            if (told !== null) until = (hold.get(t.parent) || [null, null])[1] // the day they said it would be here, so its end; only what it is part of can still hold its start
+            if (until !== null) until = Math.max(until, today)
+            if (began !== null && began <= today) { r.why = 'begun'; s = began; begin = until = null; xs = [] } else if (begin !== null || until !== null || xs.length) s = -1
+          }
           if (begin !== null && begin > s) { s = begin; r.why = 'start' }
           if (until !== null && until > s) { s = until; r.why = 'until' }
-          for (const [x, d, g] of links(i, n || lead ? 1 : 0)) if (x > s) { s = x; r.why = 'dep'; r.by = d; r.gap = g }
-          if (due !== null && start === null && !asap) {
+          for (const [x, d, g] of xs) if (x > s) { s = x; r.why = 'dep'; r.by = d; r.gap = g }
+          if (told !== null && r.why !== 'today' && told < s) told = null // it can't even begin by then, so what they said no longer holds
+          if (told === null && r.why !== 'begun' && due !== null && start === null && !asap) {
             const b = lead ? cal.step(due - lead + 1, null, -1) : n ? cal.span(due, Math.ceil(n), who, -1) : due
             if (b > s) { s = b; r.why = 'due'; r.by = null; r.gap = '' }
           }
-          if (lead) { s = cal.step(s); f = s + lead - 1 } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
+          if (told !== null) { f = Math.max(told, today); s = Math.min(cal.step(s), f); r.why = 'until'; r.by = null; r.gap = '' } else if (lead) {
+            if (r.why !== 'begun') s = cal.step(s)
+            f = Math.max((r.why === 'begun' ? Math.max(s, start || 0) : s) + lead - 1, today)
+          } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
           Object.assign(r, { s, f, eff: lead ? 0 : own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1, at: r.by })
         }
         if (last !== null) { // its size is for the whole of it, parts and all: it ends when that is up and every part is done
@@ -328,10 +348,33 @@
     for (const t of openIn(S, F, pid)) if (!best || F.get(t.id).f > F.get(best).f || (F.get(t.id).f === F.get(best).f && (F.get(t.id).late || !F.get(best).late))) best = t.id
     return [best ? F.get(best).f : null, best]
   }
+  /* Everything that waits for a task, however far on. A heading waits for what its parts wait for. */
+  function behind(S, i) {
+    const back = S.once('back', () => {
+      const { T, after, kids } = waits(S), out = new Map()
+      for (const [j, xs] of after) for (const d of ['days', 'left', 'lead'].some((k) => own(T.get(j).f, k)) ? xs : [...xs, ...(kids.get(j) || [])]) out.has(d) ? out.get(d).push(j) : out.set(d, [j])
+      return out
+    })
+    const seen = new Set(), todo = [i]
+    while (todo.length) for (const j of back.get(todo.pop()) || []) if (!seen.has(j)) { seen.add(j); todo.push(j) }
+    return seen
+  }
+  /* The milestone that a project's promise is about, if all that runs past the day is work that waits for it: the dinner is on the day, the thank-you notes come after. Else null. */
+  function kept(S, F, p) {
+    const due = num(p.f.due), over = due === null ? [] : openIn(S, F, p.id).filter((t) => F.get(t.id).f > due)
+    return (over.length && tasksOf(S, p.id).find((t) => { if (t.f.days !== 0 || t.f.lead || num(t.f.due) !== due || F.get(t.id).f > due) return false; const b = behind(S, t.id); return over.every((x) => b.has(x.id)) })) || null
+  }
+  /* What to put at the top of a page for someone outside: the next day promised to them, unless the project as a whole misses its own. */
+  function promise(S, F, p) {
+    const [end] = projectEnd(S, F, p.id), due = num(p.f.due)
+    if (due !== null && end > due && !kept(S, F, p)) return null
+    return openIn(S, F, p.id).filter((t) => t.f.days === 0 && num(t.f.due) !== null).sort((a, b) => num(a.f.due) - num(b.f.due) || F.get(a.id).f - F.get(b.id).f || a.pos - b.pos)[0] || null
+  }
   function spare(S, F, p) {
-    const due = num(p.f.due), xs = openIn(S, F, p.id)
-    if (due === null || !xs.length) return null
-    const end = xs.reduce((m, t) => Math.max(m, F.get(t.id).soon), -Infinity)
+    const due = num(p.f.due), all = openIn(S, F, p.id)
+    if (due === null || !all.length) return null
+    const event = kept(S, F, p), later = event && behind(S, event.id), xs = event ? all.filter((t) => !later.has(t.id)) : all // what comes after it has no part in the promise
+    const end = xs.length ? xs.reduce((m, t) => Math.max(m, F.get(t.id).soon), -Infinity) : due
     return end > due ? due - end : S.once('calendar', () => calendar(S)).count(end + 1, due)
   }
   function chain(F, id) {
@@ -357,7 +400,7 @@
     }
     for (const p of live(S1, 'project')) {
       const was = S0.get(p.id), a = was ? projectEnd(S0, F0, p.id)[0] : null, b = projectEnd(S1, F1, p.id)[0], x = was ? spare(S0, F0, was) : null, y = spare(S1, F1, p)
-      if (a !== null && b !== null && (a !== b || (y !== null && x !== y))) ends.push({ id: p.id, from: a, to: b, due: num(p.f.due), was: x, spare: y })
+      if (a !== null && b !== null && (a !== b || (y !== null && x !== y))) ends.push({ id: p.id, from: a, to: b, due: num(p.f.due), was: x, spare: y, kept: !!kept(S1, F1, p) })
     }
     return { moved, ends }
   }
@@ -405,9 +448,12 @@
     const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || f(t).late || st(t) === 'doing')), waiting = mine.filter((t) => st(t) === 'waiting')
     const down = downstream(S, [...now, ...waiting].map((t) => t.id))
     now.sort(by(key))
-    const ids = new Set(now.map((t) => t.id))
+    const ids = new Set(now.map((t) => t.id)), owned = new Set(live(S, 'project').filter((p) => me && p.f.owner === me).map((p) => p.id))
+    const event = (t) => t.f.days === 0 && f(t).dated && f(t).f <= today + 7
     const rest = mine.filter((t) => !ids.has(t.id) && st(t) !== 'waiting')
     return {
+      // what whoever runs a project should know, though it isn't theirs to do
+      yours: T.filter((t) => owned.has(t.f.project) && t.f.owner !== me && (f(t).late || event(t) || (!person(S, t.f.owner) && t.f.days !== 0))).sort(by((t) => [f(t).late ? 0 : 1, event(t) ? 0 : 1, f(t).s, t.pos])),
       now, down, waiting, late: rest.filter((t) => f(t).late),
       soon: rest.filter((t) => !f(t).late && f(t).dated && f(t).s <= today + 7).sort(by((t) => [f(t).s, t.pos])),
       quiet: mine.filter((t) => st(t) === 'doing' && num(t.u.slice(0, 10)) <= today - 7), loose: mine.filter((t) => !f(t).dated), nobody: me ? [] : T.filter((t) => !person(S, t.f.owner) && t.f.days !== 0)
@@ -511,7 +557,7 @@
       if (!x || x.f.deleted) throw new Stop('That item is gone: ' + r)
       return x
     }
-    function fields(k, given, old) {
+    function fields(k, given, old, id) {
       const f = {}
       let both = null
       for (const n of Object.keys(given || {})) {
@@ -536,12 +582,18 @@
       }
       if (k === 'task') {
         if ((f.waiting_on || f.until) && !own(f, 'status')) f.status = 'waiting'
+        if (f.begun && num(f.begun) > today) throw new Stop(f.begun + ' hasn\'t come yet, so it can\'t have begun then')
+        if (f.begun && !own(f, 'status') && (old.status || 'todo') === 'todo') f.status = 'doing'
         if (f.left && !own(f, 'status') && (old.status || 'todo') !== 'doing') f.status = 'doing'
         if (own(f, 'left')) f.left_at = f.left === null ? null : iso(today)
         if (f.left === 0) throw new Stop('No work left means it is done')
         if (own(f, 'status') && f.status !== (old.status || 'todo')) {
           if (f.status === 'done') { if (!own(f, 'done_at')) f.done_at = iso(today) } else if (old.done_at) f.done_at = null
           if (f.status === 'doing') {
+            if (id && old.lead && old.status !== 'done' && !own(f, 'begun')) { // the time was already being counted, and saying so doesn't start it again
+              const r = forecast(S, today).get(id)
+              if (r.why !== 'due' && r.s < today && today <= r.s + Math.max(1, Math.ceil(old.lead)) - 1) f.begun = iso(r.s)
+            }
             if (!own(f, 'begun') && (!old.begun || (old.status !== 'done' && !own(old, 'left') && !own(f, 'left')))) f.begun = iso(today) // taken up again: the days in between were no work
             if (own(old, 'left') && !own(f, 'left_at')) f.left_at = iso(today)
             if (old.start > iso(today) && !own(f, 'start')) f.start = null // it has started, whatever was planned
@@ -577,7 +629,7 @@
         put(x.k, x.id, { deleted: true })
         if (x.k === 'project') for (const y of tasksOf(S, x.id)) put('task', y.id, { deleted: true })
       } else if (op.do === 'set' || op.do === 'done') {
-        const x = at(op.ref), was = st(x), f = fields(x.k, op.do === 'done' ? { ...op.set, status: x.k === 'task' && was === 'done' ? stage(S, x).id : 'done' } : op.set, x.f)
+        const x = at(op.ref), was = st(x), f = fields(x.k, op.do === 'done' ? { ...op.set, status: x.k === 'task' && was === 'done' ? stage(S, x).id : 'done' } : op.set, x.f, x.id)
         id = x.id
         if (own(f, NAME[x.k]) && f[NAME[x.k]] === null) throw new Stop('It needs a name')
         if (Object.keys(f).length) put(x.k, id, f)
@@ -632,7 +684,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)
