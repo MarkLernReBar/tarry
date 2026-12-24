@@ -17,7 +17,7 @@ HEADS = {  # header, folded -> what it means here
     "status": "status,state,progress", "kind": "status kind", "percent": "% complete,percent complete,%,percentage", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,resolved date,actual finish,actual end,done,complete,finished,due complete",
     "days": "days,duration,effort,estimate,estimated days,size,duration (days)", "lead": "calendar days,lead time", "hours": "estimated time,estimated hours,time estimate,hours", "minutes": "minutes", "weeks": "weeks", "ms": "time estimated", "seconds": "original estimate", "notes": "notes,description,text,details,long text,card description,task content,comments,remarks",
     "project": "projects,project,project name,board,board name,plan name", "parent": "parent task,parent,parent item,parent name,parent id,parent key,parent issue",
-    "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "gaps": "blocked by with gaps", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance", "archived": "archived",
+    "after": "blocked by (dependencies),blocked by,dependencies,depends on,dependent on,predecessors,predecessor,dependency,waits for,inward issue link (blocks)", "gaps": "blocked by with gaps", "with": "helpers", "blocks": "blocking (dependencies),blocking,blocks,outward issue link (blocks)", "prio": "priority,importance", "archived": "archived",
     "skip": "created at,last modified,subitems,creation log,last updated,url,followers,card url,short url,created,updated,last viewed,votes,watchers,watchers id,project type,project key,project lead,project lead id,project description,project url,assignee id,reporter id,creator,creator id,work ratio,"
             "forecast start,forecast finish,created by,created date,completed by,is recurring,late,task link,date created,date created text,date updated,date updated text,date closed text,date done text,subtask ids,time estimated text,time spent text,rolled up time,rolled up time text,parent summary,"
             "attachment count,checklist item total count,checklist item completed count,vote count,comment count,last activity date,list id,board id,due reminder",
@@ -812,7 +812,7 @@ def _utf8(raw):
 
 def split_names(P, s):
     """The first person named, and the rest. "Nair, Priya" can't be told from two people, unless we know them."""
-    s = re.sub(r"\[\d+%\]", "", s).strip()  # Project writes "Ana[50%]", ClickUp "[Ana, Ben]"
+    s = re.sub(r"\s*\[?\b\d+(?:\.\d+)?%\]?", "", s).strip()  # Project writes "Ana[50%]", our export "Ana 50%", ClickUp "[Ana, Ben]"
     xs = [x.strip().lstrip("@") for x in re.split(r"[,;/\n+]|\s&\s|\sand\s", s[1:-1] if s[:1] + s[-1:] == "[]" else s) if x.strip()]
     return (xs[0], xs[1:]) if xs else (None, [])
 
@@ -1058,8 +1058,19 @@ def run(m, P, a):
             except m.Stop as e:
                 bad.append("'%s': %s" % (r["title"], e))
                 x_("Owner", who)
-            if rest:
-                f["x:Also on it"] = ", ".join(rest)
+            first, others = split_names(P, r.get("with") or "")
+            for x in rest + [y for y in [first] + others if y]:  # the first one named owns it, the rest help
+                n = re.search(re.escape(x) + r"\s*\[?(\d+(?:\.\d+)?)%", "%s; %s" % (r.get("owner"), r.get("with")))
+                n = whole(float(n[1])) if n else 100
+                try:
+                    if m.fold(x) in NOBODY:
+                        raise m.Stop("'%s' is no one person, so it is kept as text" % x)
+                    p = P.person(x, make=True)
+                    if p not in [f.get("owner")] + [y for y, _ in f.get("with", ())]:
+                        f.setdefault("with", []).append([p, n if 0 < n <= 100 else 100])
+                except m.Stop as e:
+                    bad.append("'%s': %s" % (r["title"], e))
+                    f["x:Also on it"] = ", ".join(filter(None, [f.get("x:Also on it"), x]))
         for k, unit, by in (("days", "d", 1), ("hours", "h", 1), ("minutes", "m", 1), ("weeks", "w", 1), ("ms", "h", 3600000), ("seconds", "h", 3600)):
             if r.get(k) in (None, "") or "days" in f or "lead" in f:
                 continue
@@ -1117,7 +1128,7 @@ def run(m, P, a):
             if now.get(k) == then.get(k):
                 moved[k] = f.get(k)
             else:
-                bad.append("'%s': %s was changed here and in the file; left as it is here (the file says %s)" % (r["title"], k, str(m.label(P.S[f[k]]) if f.get(k) in P.S else f.get(k) or "nothing")[:80]) if not isinstance(f.get(k), list) else "'%s': what it waits for was changed here and in the file; left as it is here" % r["title"])
+                bad.append("'%s': %s was changed here and in the file; left as it is here (the file says %s)" % (r["title"], k, str(m.label(P.S[f[k]]) if f.get(k) in P.S else f.get(k) or "nothing")[:80]) if not isinstance(f.get(k), list) else "'%s': %s was changed here and in the file; left as it is here" % (r["title"], "who helps" if k == "with" else "what it waits for"))
         if moved:
             P.put("task", r["_id"], moved, src)
             changed += 1

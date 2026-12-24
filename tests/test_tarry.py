@@ -580,7 +580,7 @@ class Layouts(Base):
     def test_clickup(self):
         _, t = self.bring('Task ID,Task Custom ID,Task Name,Task Content,Status,Date Created,Due Date,Due Date Text,Start Date,Start Date Text,Parent ID,Assignees,Priority,List Name,Folder Name,Space Name,Time Estimated,Time Estimated Text\n'
                           'a1,,Billing,Build it,in progress,1,1800000000000,"Friday, January 15th 2027",1799366400000,"1/8/27, 12:00 am",,"[max@f.test, Pat Example]",high,Sprint,Web,Product,57600000,16h\na2,,Tests,,to do,1,,,,,a1,[],normal,Sprint,Web,Product,,\n')
-        self.assertEqual([t["Billing"][k] for k in ("due", "start", "days", "status", "owner", "x:Also on it")], ["2027-01-15", "2027-01-08", 2, "doing", "Max", "Pat Example"])
+        self.assertEqual([t["Billing"][k] for k in ("due", "start", "days", "status", "owner", "with")], ["2027-01-15", "2027-01-08", 2, "doing", "Max", [{"name": "Pat Example", "share": 100}]])
         self.assertEqual([t["Tests"]["parent"], t["Tests"].get("owner")], [t["Billing"]["id"], None])
         self.assertIn("Sprint", self.ok("plan"))
 

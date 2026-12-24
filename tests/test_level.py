@@ -224,7 +224,7 @@ class Holds(unittest.TestCase):
     def test_odd_plans(self):
         """Plans nobody would write by hand. The search and the whole forecast must agree about every task, and no promise may land later unless it says so."""
         R, n = random.Random(8), 0
-        for _ in range(450):
+        for _ in range(700):
             x = story(R)
             for e in x["events"]:  # links to earlier ones only, so that most plans have no circle in them
                 if T.sound(e):
@@ -244,7 +244,8 @@ class Holds(unittest.TestCase):
                 for w, y in enumerate(ws):
                     self.assertAlmostEqual(y["work"], D.cells.get((i, w), 0))
             y = L.Try(D)
-            for i in R.sample(sorted(D.T), min(4, len(D.T))):
+            some = sorted(D.T.keys() - T.undated(P.S))  # what has no date is never moved
+            for i in R.sample(some, min(4, len(some))):
                 y = y.step(i, **R.choice([{"start": T.iso(P.today + R.randrange(40))}, {"owner": R.choice(sorted(D.people))}]))
             F = T._forecast(L.with_(P.S, y.set), P.today, False)
             for i in F:
