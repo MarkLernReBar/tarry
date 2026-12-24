@@ -14,7 +14,7 @@ for, who is away and which days are worked). app/core.js computes the same forec
 
 Standard library only. No network access. Python 3.8+.
 """
-import argparse, contextlib, difflib, functools, hashlib, json, os, re, secrets, shutil, sys, unicodedata
+import argparse, contextlib, difflib, functools, hashlib, io, json, os, re, secrets, shutil, sys, unicodedata
 from datetime import date, datetime, timedelta, timezone
 
 VERSION = "0.4.2"
@@ -39,6 +39,7 @@ EVERY = re.compile(r"^[1-9]\d?[dwm]\Z", re.A)
 GAP = re.compile(r"^(start)?([+-]\d{1,3}[dc])?\Z", re.A)  # field gap:<id>, for a link in `after`: +2d working days, +2c calendar days, -3d an overlap, start+5d from the other's start
 GAP_SAID = re.compile(r"^(?P<name>.*?)(?P<head>\s+start)?(?:(?:\s+(?=-)|\s*(?=\+))(?P<sign>[+-])\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<cal>calendar\s+|working\s+)?(?P<unit>d|days?|w|weeks?|h|hrs?|hours?|m|mins?|minutes?|months?))?\s*\Z", re.A | re.I | re.S)
 OWN = re.compile(r"^status:w_[0-9a-z]{1,40}\Z", re.A)  # a status of the team's own, on the plan: [name, kind, place]. A task in it has the kind in `status` and w_... in `word`
+SHIFT = re.compile(r"^([+-]?) *(\d{1,3}) *(calendar +|working +)?(d|days?|w|weeks?)\Z", re.A)  # how far a date moves from where it is
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")  # nothing a person types; some of it can rewrite a terminal
 EPOCH = date(1970, 1, 1).toordinal()
 FAR = 3660  # working days we are willing to look ahead
@@ -789,6 +790,27 @@ class Plan:
         self.today = num(today or os.environ.get("TARRY_TODAY")) if (today or os.environ.get("TARRY_TODAY")) else self.now_day()
         self.S0, self.alias = self.S, {}
 
+    def writer(self, w):
+        """The person a change was signed by, in full or by a first name, or as the page signs. Else what was signed."""
+        key = lambda s: re.sub(r"[^a-z0-9]+", "-", fold(s)).strip("-") or fold(s)
+        ps = live(self.S, "person")
+        for test in (lambda p: key(label(p)) == key(w), lambda p: key(label(p).split()[0]) == key(w)):
+            hit = [p for p in ps if test(p)]
+            if len(hit) == 1:
+                return label(hit[0])
+        return w
+
+    def when(self, t):
+        """A time in the log, on the plan's clock."""
+        try:
+            d, tz = datetime.strptime(t, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc), None
+            with contextlib.suppress(Exception):
+                from zoneinfo import ZoneInfo
+                tz = ZoneInfo(self.S["plan"]["f"]["tz"])
+            return d.astimezone(tz).strftime("%Y-%m-%d %H:%M")
+        except (ValueError, OverflowError, OSError):
+            return t[:16].replace("T", " ")
+
     def now_day(self):
         tz = self.S.get("plan", {}).get("f", {}).get("tz")
         if tz:
@@ -866,6 +888,9 @@ class Plan:
             a, b = ref.split(" / ", 1)
             within, k = self.find(a, ("project",))["id"], fold(b)
             pool = [x for x in pool if x["f"].get("project") == within]
+        elif not any(k in fold(label(x)) for x in pool) and ref[-1:] == ")":  # "Title (Project)", the way it is printed
+            pool, k = [x for x in pool if x["k"] == "task" and fold(self.full(x)) == k] or pool, k
+            k = fold(label(pool[0])) if pool and fold(self.full(pool[0])) == k else k
         for test in (lambda x: fold(label(x)) == k, lambda x: k and k in fold(label(x))):
             hit = [x for x in pool if test(x)]
             if len(hit) > 1:  # open work before finished work, active projects before the rest
@@ -873,7 +898,7 @@ class Plan:
             if len(hit) == 1:
                 return hit[0]
             if hit:
-                raise Stop("'%s' could be: %s%s. Use the id." % (ref, "; ".join("%s [%s]" % (self.full(x), x["id"]) for x in hit[:8]), "; and %d more" % (len(hit) - 8) if len(hit) > 8 else ""))
+                raise Stop("'%s' could be: %s%s. Use the id." % (ref, "; ".join("%s [%s]" % (y, x["id"]) for x, y in zip(hit, self.apart(hit[:8]))), "; and %d more" % (len(hit) - 8) if len(hit) > 8 else ""))
         near = difflib.get_close_matches(k, [fold(label(x)) for x in pool], 3, 0.5)
         raise Stop("Nothing here is called '%s'.%s" % (ref, " Close: %s" % "; ".join(near) if near else ""))
 
@@ -920,6 +945,12 @@ class Plan:
         p = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
         return "%s (%s)" % (label(x), label(p)) if p else label(x)
 
+    def apart(self, xs):
+        """The names of things that are easily mixed up, each with what the others don't share."""
+        lab = lambda i: label(self.S[i]) if i in self.S else None
+        about = [{} if x["k"] != "task" else {"": x["f"].get("section"), "part of ": lab(x["f"].get("parent")), "for ": self.owner(x), "due ": x["f"].get("due") and nice(num(x["f"]["due"]), self.today), "is ": stage(self.S, x)["name"].lower()} for x in xs]
+        return [self.full(x) + "".join(", " + k + v for k, v in a.items() if v and any(b.get(k) != v for b in about)) for x, a in zip(xs, about)]
+
     def owner(self, t):
         p = self.S.get(t["f"].get("owner"))
         return label(p) if p and not p["f"].get("deleted") else None
@@ -943,6 +974,16 @@ class Plan:
             n = (k[0] - (self.today + 3)) % 7
             return iso(self.today + (n or 7 if m[1] else n))
         raise Stop("'%s' isn't a date I can be sure of. Write it as 2027-01-15, friday, tomorrow or +2w." % v)
+
+    def shift(self, v, way=1):
+        """What moves a day by so much from where it is: +3w is the same weekday, -2d working days."""
+        m = SHIFT.match(fold(v))
+        if not m or not int(m[2]):
+            raise Stop("'%s' isn't a move I know. Write +3w (the same weekday), -2d (working days) or \"+10 calendar days\"." % v)
+        n, cal, plain = int(m[2]) * way * (-1 if m[1] == "-" else 1), Calendar(self.S), fold(m[3] or "") == "calendar"
+        if m[4][0] == "w":
+            return lambda d: d + 7 * n if plain or not cal.free(d, None) else cal.step(d + 7 * n, None)
+        return lambda d: d + n if plain else cal.span(d + (1 if n > 0 else -1), abs(n), None, 1 if n > 0 else -1)
 
     def stage(self, v):
         """A status by its name or id. The team's own come first, then the four and what else people call them."""
@@ -1170,11 +1211,18 @@ class Plan:
                 else:
                     cur = [x for x in cur if x not in add]
                 out[f[:-1]] = cur or None
+            elif f[-1:] in ("+", "-") and FIELDS[kind].get(f[:-1]) == "d" and v not in (None, ""):
+                if not old.get(f[:-1]):
+                    raise Stop("There is no %s to move yet. Write the day: %s=2027-01-15" % (f[:-1], f[:-1]))
+                out[f[:-1]] = iso(self.shift(v, 1 if f[-1] == "+" else -1)(num(old[f[:-1]])))
+                self.notes.append("%s moves from %s to %s" % (f[:-1], nice(num(old[f[:-1]]), self.today), nice(num(out[f[:-1]]), self.today)))
             elif kind == "task" and f == "status" and isinstance(v, str) and v:
                 s = self.stage(v)
                 out["status"], out["word"] = s["kind"], s["id"] if s["id"] not in STATUS else None
             else:
                 out[f] = self.value(kind, f, v)
+                if FIELDS[kind].get(f) == "d" and old.get(f) and re.match(r" *[+-]?\d+ ?[dw] *\Z", str(v), re.I):
+                    self.notes.append("note: %s=%s counts from today. To move it from its old date, %s: %s%s=%s" % (f, v, nice(num(old[f]), self.today), f, "-" if str(v).strip()[0] == "-" else "+", str(v).strip().lstrip("+-")))
         if kind == "task":
             if (out.get("waiting_on") or out.get("until")) and "status" not in out:
                 out["status"] = "waiting"
@@ -1256,6 +1304,8 @@ class Plan:
                 given["status"] = stage(self.S, x)["id"]  # finished already, in their own word for it
             if do == "delete":
                 self.put(x["k"], i, {"deleted": True}, src)
+                if x["f"].get("every") and st(x) != "done":
+                    self.notes.append("'%s' won't come back" % label(x))
                 mine = [t for t in live(self.S, "task") if t["f"].get("owner") == i and st(t) != "done"] if x["k"] == "person" else []
                 if mine:
                     self.notes.append("note: %s now nobody's: %s" % (many(len(mine), "open task is", "open tasks are"), "; ".join(label(t) for t in mine[:6]) + (" and more" if len(mine) > 6 else "")))
@@ -1277,6 +1327,8 @@ class Plan:
                 f["x:Also on it"] = ", ".join(y for y in also if fold(y) != fold(label(self.S[f["owner"]]))) or None
             self.put(x["k"], i, f, src)
             self.gap_note(i, f)
+            if "every" in f and f["every"] is None and st(self.S[i]) != "done":
+                self.notes.append("'%s' won't come back after this one. If this one isn't needed either: delete %s" % (label(x), i))
             if f.get("gone"):
                 F = forecast(self.S, self.today)
                 over = [t for t in live(self.S, "task") if t["f"].get("owner") == i and st(t) != "done" and F[t["id"]]["f"] > num(f["gone"])]
@@ -1338,8 +1390,20 @@ class Plan:
             old = self.S.get(i)
             if old is None or old["f"].get("deleted"):  # deleted: this one was finished before and that was undone
                 due = next_date(f["every"], num(f.get("due")), self.today, month_day(self.S, t))
-                self.put("task", i, dict({k: None for k in (old["f"] if old else ())}, **{k: f[k] for k in ("title", "project", "section", "owner", "days", "lead", "every", "notes", "prio", "parent") if k in f}, due=iso(due)))
-                self.notes.append("comes back: '%s', due %s" % (label(t), nice(due, self.today)))
+                links = {}
+                for d in f.get("after") or ():
+                    x = self.S.get(d)
+                    if x and x["k"] == "task" and not x["f"].get("deleted"):
+                        if x["f"].get("every") == f["every"]:  # the next one of that, there already or not
+                            links["%s~%d" % (turn(d)[0], turn(d)[1] + 1)] = f.get("gap:" + d)
+                        elif st(x) != "done":
+                            links[d] = f.get("gap:" + d)
+                        elif x["f"].get("every"):
+                            self.notes.append("note: the next one doesn't wait for '%s', which comes back at another pace. Link it if it should" % label(x))
+                self.put("task", i, dict({k: None for k in (old["f"] if old else ())}, **{k: v for k, v in f.items() if k in ("title", "project", "section", "owner", "days", "lead", "every", "notes", "prio", "parent") or k.startswith("x:")}, **{"gap:" + d: g for d, g in links.items() if g}, **({"after": list(links)} if links else {}), due=iso(due)))
+                if loop(self.S, i):
+                    self.put("task", i, {"after": None})
+                self.notes.append("comes back: '%s', due %s. If that was the last one: delete %s" % (label(t), nice(due, self.today), i))
 
     def save(self):
         if not self.new:
@@ -1446,6 +1510,27 @@ def early(P):
     return ["note: '%s' waits for '%s', which is still open. Is that done too, or was another one meant?" % (label(t), label(d)) for t, d in out[:3]] + (["note: and %d more like that" % (len(out) - 3)] if len(out) > 3 else [])
 
 
+def tell_load(P, F0, F1):
+    """Who has too much once this is done, and what it was before."""
+    mon, over = P.today - (P.today + 3) % 7, lambda w: w["work"] > w["room"] + .5
+    last = max((F1[e["id"]]["f"] for e in P.new if e["id"] in F1), default=0)
+    weeks = min(200, max(6, (last - mon) // 7 + 1))
+    A, B, same = loads(P.S0, F0, P.today, weeks), loads(P.S, F1, P.today, weeks), []
+    for i, ws in B.items():
+        was = [w["work"] for w in A.get(i, [])] or [0] * weeks
+        more = [(w, x) for w, x in zip(ws, was) if over(w) and w["work"] > x + .05]
+        if more:
+            print("LOAD    %s has too much: %s%s" % (label(P.S[i]), "; ".join("week of %s, %.1f days of work, %s there (%.1f before)" % (plain_day(P, w["week"])[4:], w["work"], many(w["room"], "day"), x) for w, x in more[:3]), "; and %s" % many(len(more) - 3, "more week") if len(more) > 3 else ""))
+        elif any(map(over, ws)):
+            same.append(label(P.S[i]))
+        elif i in A and any(map(over, A[i])):
+            print("LOAD    %s no longer has too much" % label(P.S[i]))
+    if same:
+        print("LOAD    too much already, and no worse for this: %s" % ", ".join(same))
+    if not any(over(w) for ws in B.values() for w in ws):
+        print("LOAD    nobody has too much, %d weeks ahead" % weeks)
+
+
 def commit(P, a):
     """Save, then say what was saved and what it moved."""
     F0, F1 = forecast(P.S0, P.today), forecast(P.S, P.today)
@@ -1472,6 +1557,8 @@ def commit(P, a):
         print(n)
     for s in tell_ripple(P, F0, F1):
         print(s)
+    if a.cmd == "move" or a.cmd == "batch" and a.dry_run:
+        tell_load(P, F0, F1)
     if getattr(a, "dry_run", False):
         print("NOTHING SAVED: this was a what-if")
     elif tx:
@@ -1672,7 +1759,7 @@ def cmd_get(P, a):
     x = x or P.find(a.ref)
     F = forecast(P.S, P.today)
     if a.json:
-        return dump(dict(x, **({"word": word(P.S, x)} if x["k"] == "task" and word(P.S, x) else {}), forecast={k: iso(v) if k in "sf" else v for k, v in F[x["id"]].items()} if x["id"] in F else None))
+        return dump(dict(x, **({"word": word(P.S, x)} if x["k"] == "task" and word(P.S, x) else {}), history=[{"change": e["tx"], "when": e["t"], "who": e["w"], "source": e.get("src"), "fields": {f: list(v) for f, v in d.items()}} for e, d in told(P, {x["id"]})[::-1]], forecast={k: iso(v) if k in "sf" else v for k, v in F[x["id"]].items()} if x["id"] in F else None))
     if x["k"] == "task":
         print(line(P, F, x, True))
         if F[x["id"]]["dated"] and st(x) != "done":
@@ -1703,6 +1790,7 @@ def cmd_get(P, a):
     for n in live(P.S, "note"):
         if n["f"].get("on") == x["id"]:
             print("  %s, %s: %s" % (n["f"].get("said_at") or n["t"][:10], n["f"].get("said_by") or n["by"], n["f"].get("text", "")))
+    tell_history(P, x)
 
 
 def as_much(P, F, path):
@@ -1933,15 +2021,85 @@ def cmd_find(P, a):
     print("%s" % many(n, "match", "matches") + ("; the first 40 are shown" if n > 40 else ""))
 
 
-def cmd_recent(P, a):
-    txs = {}
+def told(P, ids=None):
+    """The log as what really changed: [(entry, {field: (old, new)})], oldest first."""
+    S, out = {}, []
     for e in P.events:
-        txs.setdefault(e["tx"], []).append(e)
+        if ids is not None and e["id"] not in ids:
+            continue
+        x = S.setdefault(e["id"], {"k": e["k"], "f": {}})
+        if x["k"] == e["k"]:
+            was = dict(x["f"])
+            lay(x, e)
+            out.append((e, {f: (was.get(f), x["f"].get(f)) for f in dict.fromkeys([*e["f"], *was]) if was.get(f) != x["f"].get(f)}))
+    return out
+
+
+def plain_day(P, n):
+    """A day by its date, for a record: never "today"."""
+    return nice(n, None if abs(n - P.today) < 300 else P.today)
+
+
+def in_words(P, e, d):
+    """One entry of the log, for a person: due: Fri Jan 29 -> Mon Feb 15"""
+    say = lambda f, v: "nothing" if v is None else plain_day(P, num(v)) if FIELDS[e["k"]].get(f) == "d" and num(v) is not None else " ".join(P.shown(f, v).split())
+    if "deleted" in d:
+        return "deleted" if d["deleted"][1] else "restored"
+    if e["k"] == "note":
+        return "note: " + say("text", d.get("text", (None, None))[1])
+    new = NAME[e["k"]] in d and d[NAME[e["k"]]][0] is None
+    d = {f: v for f, v in d.items() if f not in ("left_at", NAME[e["k"]] if new else "") and not (f == "status" and d.get("word", (0, None))[1])}
+    xs = ["%s: %s" % ("status" if f == "word" and b else "your status" if f.startswith("status:") else f[2:] if f.startswith("x:") else P.field(f), say(f, b) if new or a is None else say(f, a) + " -> " + say(f, b)) for f, (a, b) in d.items() if f != "word" or b]
+    return "; ".join((["added"] if new else []) + xs[:6]) + (" and %s" % many(len(xs) - 6, "more field") if len(xs) > 6 else "") or "nothing new"
+
+
+def signed(P, e):
+    src = str(e.get("src") or "")
+    return "%s  %s%s" % (P.when(e["t"]), P.writer(e["w"]), " (undoing %s)" % src[5:] if src.startswith("undo ") else " (%s)" % src[:60] if src else "")
+
+
+def tell_history(P, x, limit=5):
+    """What happened to one thing, newest first."""
+    ds = [(e, d) for e, d in told(P, {x["id"]}) if d][::-1]
+    if ds:
+        print("  history:")
+    for e, d in ds[:limit]:
+        print("    %s  %s  [%s]" % (signed(P, e), in_words(P, e, d), e["tx"]))
+    if len(ds) > limit:
+        print("    and %s: recent %s" % (many(len(ds) - limit, "older change"), x["id"]))
+
+
+def cmd_recent(P, a):
+    ids = None
+    if a.ref:
+        try:
+            x = P.S["plan"] if a.ref == "plan" and "plan" in P.S else P.find(a.ref, gone=True)
+        except Stop:
+            x = P.binned(a.ref)
+            if not x:
+                raise
+        ids = {x["id"]} | {t["id"] for t in P.S.values() if x["k"] == "project" and t["f"].get("project") == x["id"]}
+        ids |= {n["id"] for n in P.S.values() if n["k"] == "note" and n["f"].get("on") in ids}
+    size, txs = {}, {}
+    for e in P.events:
+        size[e["tx"]] = size.get(e["tx"], 0) + 1
+    for e, d in told(P, ids):
+        txs.setdefault(e["tx"], []).append((e, d))
+    txs = list(txs.items())
+    top = len(txs) if ids and a.n is None else max(1, a.n or 10)
     if a.json:
-        return dump([{"change": tx, "when": es[0]["t"], "who": es[0]["w"], "source": es[0].get("src"), "entries": [{"kind": e["k"], "id": e["id"], "name": label(P.S[e["id"]]), "set": e["f"]} for e in es]} for tx, es in list(txs.items())[-max(1, a.n):][::-1]])
-    for tx, es in list(txs.items())[-max(1, a.n):][::-1]:
-        what = "; ".join("%s: %s" % (label(P.S[e["id"]])[:50], ", ".join("%s=%s" % (P.field(f), "(cleared)" if v is None else P.shown(f, v)) for f, v in list(e["f"].items())[:5])) for e in es[:3])
-        print("%s  %s  %s  %s%s" % (tx, es[0]["t"][:16].replace("T", " "), es[0]["w"], what, " and %d more" % (len(es) - 3) if len(es) > 3 else ""))
+        return dump([{"change": tx, "when": es[0][0]["t"], "who": es[0][0]["w"], "source": es[0][0].get("src"), "entries": [{"kind": e["k"], "id": e["id"], "name": label(P.S[e["id"]]), "set": e["f"], "was": {f: v[0] for f, v in d.items()}} for e, d in es]} for tx, es in txs[-top:][::-1]])
+    for tx, es in txs[-top:][::-1]:
+        print("%s  %s  %s" % (tx, signed(P, es[0][0]), said(P, es, size[tx])))
+    if len(txs) > top:
+        print("and %s; -n shows more" % many(len(txs) - top, "older change"))
+
+
+def said(P, es, size, limit=3):
+    """A change in words, from its first entries."""
+    es = [(e, d) for e, d in es if d] or es
+    of = lambda x: label(P.S.get(x["f"].get("on"), x) if x["k"] == "note" else x)[:50]
+    return "; ".join("%s: %s" % (of(P.S[e["id"]]), in_words(P, e, d)) for e, d in es[:limit]) + (" and %d more in the same change" % (size - len(es[:limit])) if size > len(es[:limit]) else "")
 
 
 def _shown(self, f, v):
@@ -2015,54 +2173,196 @@ def undo(P, tx):
 def cmd_undo(P, a):
     if not P.events:
         raise Stop("Nothing to undo.")
-    gone = undone(P.events)[0]
-    own = [e["tx"] for e in P.events if e["w"] == P.who and e["tx"] not in gone and not str(e.get("src", "")).startswith("undo ")]
+    gone, me = undone(P.events)[0], P.writer(P.who)
+    left = [e for e in P.events if e["tx"] not in gone and not str(e.get("src", "")).startswith("undo ")]
+    own = [e["tx"] for e in left if P.writer(e["w"]) == me]
     if not a.tx and not own:
-        raise Stop("No change of yours is left to undo. `recent` lists everyone's; name one to undo it.")
-    undo(P, a.tx or own[-1])
+        raise Stop("No change signed '%s' is left to undo.%s" % (me, " The last one is by %s: %s. To take that back: undo %s" % (P.writer(left[-1]["w"]), said(P, [x for x in told(P) if x[0]["tx"] == left[-1]["tx"]], sum(e["tx"] == left[-1]["tx"] for e in left), 1), left[-1]["tx"]) if left else ""))
+    tx = a.tx or own[-1]
+    undo(P, tx)
+    es = [x for x in told(P) if x[0]["tx"] == tx]
+    print("%s: %s  %s" % ("would undo" if a.dry_run else "undone", signed(P, es[0][0]), said(P, es, len(es))))
+    newer = [e for e in left[max(n for n, e in enumerate(left) if e["tx"] == tx) + 1:] if P.writer(e["w"]) != me] if not a.tx else []
+    if newer:
+        print("left alone: %s by %s. `recent` lists them" % (many(len({e["tx"] for e in newer}), "newer change"), ", ".join(dict.fromkeys(P.writer(e["w"]) for e in newer))))
     if not P.new:
         print("Nothing to put back: it was all changed again since.")
+    commit(P, a)
+    if P.new and not a.dry_run:
+        print("To put it back: undo %s" % P.tx)
+
+
+def cmd_move(P, a):
+    """Many tasks at once: by so much from where they are, or a field of each. Promised dates stay unless they say so, for that is the news."""
+    by, given = [x for x in a.fields if "=" not in x], pairs([x for x in a.fields if "=" in x])
+    if len(by) > 1 or not (by or given):
+        raise Stop("Say how far, such as +3w or -2d, or what each becomes, such as owner=Lee.")
+    if {k.rstrip("+-") for k in given} & {"title", "after", "parent"}:
+        raise Stop("title, after and parent are different for each task. Use `batch`.")
+    if a.promises and not by:
+        raise Stop("--promises goes with how far to move, such as +3w.")
+    F, x = forecast(P.S, P.today), None if fold(a.what) == "all" else P.find(a.what)
+    ts = [t for t in live(P.S, "task") if st(t) != "done"]
+    if x and x["k"] == "task":
+        mine, todo = {x["id"]}, [x["id"]]
+        while todo:
+            new = [k["id"] for k in parts_of(P.S, todo.pop()) if k["id"] not in mine]
+            mine.update(new)
+            todo += new
+        ts = [t for t in ts if t["id"] in mine]
+    elif x:
+        ts = [t for t in ts if t["f"].get("project" if x["k"] == "project" else "owner") == x["id"]]
+    for k, v in (("project", a.project and P.find(a.project, ("project",))["id"]), ("owner", a.owner and P.person(a.owner)), ("section", a.section)):
+        if v:
+            ts = [t for t in ts if fold(t["f"].get(k, "")) == fold(v)]
+    names = lambda xs: "; ".join(P.full(t) for t in xs[:8]) + (" and %d more" % (len(xs) - 8) if len(xs) > 8 else "")
+    if a.after:
+        day = num(P.day(a.after))
+        early = [t for t in ts if not F[t["id"]]["dated"] or F[t["id"]]["s"] <= day]
+        ts = [t for t in ts if t not in early]
+        if early:
+            P.notes.append("left alone, as %s by %s or without a date: %s" % ("it starts" if len(early) == 1 else "they start", nice(day), names(early)))
+    if not ts:
+        raise Stop("Nothing open there to move.%s" % (" " + P.notes[-1][0].upper() + P.notes[-1][1:] if P.notes else ""))
+    ids, change = {t["id"] for t in ts}, {t["id"]: dict(given) for t in ts}
+    if by:
+        to, back = P.shift(by[0]), by[0].strip()[0] == "-"
+        still = [t for t in ts if not a.promises and "start" not in t["f"] and F[t["id"]]["why"] == "due"]
+        going = [t for t in ts if st(t) == "doing"]
+        fixed = {t["id"] for t in still + going}
+        moves = lambda i: i in ids and i not in fixed
+        for t in ts:
+            f, r, c = t["f"], F[t["id"]], change[t["id"]]
+            if a.promises and f.get("due"):
+                c["due"] = iso(to(num(f["due"])))
+            if t["id"] in fixed or not r["dated"]:
+                continue
+            up_, seen = f.get("parent"), set()
+            while up_ in ids and up_ not in seen and not P.S[up_]["f"].get("start"):
+                seen.add(up_)
+                up_ = P.S[up_]["f"].get("parent")
+            follows = back or r["why"] == "dep" and moves(r["at"] or r["by"]) or r["gap"] == "part"
+            if f.get("start"):
+                c["start"] = iso(to(num(f["start"]) if follows else max(num(f["start"]), r["s"])))  # a start that has gone by counts from the day it could really begin
+            elif not (follows or a.promises and f.get("due") or r["why"] == "start" and up_ in ids or any(k["id"] in ids for k in parts_of(P.S, t["id"])) and "days" not in f):
+                c["start"] = iso(to(r["s"]))  # nothing here holds it, so it needs a day of its own to be later
+        if a.promises and x and x["k"] == "project" and x["f"].get("due") and not (a.after or a.owner or a.section):
+            P.do({"do": "set", "ref": x["id"], "set": {"due": iso(to(num(x["f"]["due"])))}, "source": a.source})
+        if still:
+            P.notes.append("%s at the promised date, and stay%s there: %s. --promises moves promised dates too" % (many(len(still), "task sits", "tasks sit"), "s" if len(still) == 1 else "", names(still)))
+        if going:
+            P.notes.append("under way, so the work goes on as it is: " + names(going))
+    count = {k: sum(k in c for c in change.values()) for k in ("start", "due")}
+    for i, c in change.items():
+        for part in ([c] if c.get("start", "") <= c.get("due", "9") else [{k: c[k]} for k in c]) if c else ():  # one that starts after it is due may stay that way
+            P.do({"do": "set", "ref": i, "set": part, "source": a.source})
+    if not P.new:
+        raise Stop("Nothing changes. %s" % (". ".join(P.notes) or "Nothing there has a start to move; the forecast starts work as soon as it can."))
+    changed = len({e["id"] for e in P.new if e["k"] == "task"})
+    P.notes.insert(0, "%s: %s of %s%s" % ("would change" if a.dry_run else "changed", changed, many(len(ts), "open task"), ", " + ", ".join(filter(None, ("%s moved" % many(count["start"], "start") if count["start"] else "", "%s moved" % many(count["due"], "promised date") if count["due"] else "", "the rest follow or stay" if changed < len(ts) else ""))) if by else ""))
     commit(P, a)
 
 
 def cmd_copy(P, a):
     """The same project again, open, with its dates moved to a new end or start."""
-    src = P.find(a.project, ("project",))
-    ts = tasks_of(P.S, src["id"])
-    ts = [t for t in ts if turn(t["id"])[1] == 1 or turn(t["id"])[0] not in {x["id"] for x in ts}]  # something that comes back is one task, not one for each time round
-    dates = [num(t["f"][k]) for t in ts for k in ("start", "due") if t["f"].get(k)] + ([num(src["f"]["due"])] if src["f"].get("due") else [])
-    shift = 0
-    if a.due and dates:
-        shift = num(P.day(a.due)) - max(dates)
-    elif a.start and dates:
-        shift = num(P.day(a.start)) - min(dates)
+    src, cal = P.find(a.project, ("project",)), Calendar(P.S)
+    if a.due and a.start:
+        raise Stop("Give --due or --start, not both: the other dates follow from one.")
     if any(fold(label(p)) == fold(a.name) for p in live(P.S, "project")):
         raise Stop("There is already a project called '%s'" % a.name)
-    move = lambda d: iso(num(d) + shift)
     a.name = P.value("project", "name", a.name)
     if not a.name:
         raise Stop("a project needs a name")
-    new = new_id("pr")
-    f = {k: src["f"][k] for k in ("goal", "owner") if k in src["f"]}
-    due = P.day(a.due) if a.due else move(src["f"]["due"]) if src["f"].get("due") else None
-    P.put("project", new, dict(f, name=a.name, **({"due": due} if due else {})))
-    ids = {t["id"]: new_id("t") for t in ts}
+    F0, rounds, last = forecast(P.S, P.today), {}, {}
+    for t in tasks_of(P.S, src["id"]):  # something that comes back is one task, not one for each time round
+        root, n = turn(t["id"])
+        if root not in rounds or n < turn(rounds[root]["id"])[1]:
+            rounds[root] = t
+    ts, ids = list(rounds.values()), {root: new_id("t") for root in rounds}
+    for e in P.events:
+        if "start" in e["f"]:
+            last[e["id"]] = e.get("src")
+    leveled = {t["id"] for t in ts if t["f"].get("start") and last.get(t["id"]) == "level"}  # made room in other weeks than these
+    # own fields and notes are about the old one
+    keep = {fold(x) for x in a.keep or ()}
+    own = list(dict.fromkeys(k for x in [src, *ts] for k in x["f"] if k.startswith("x:") and k != "x:Also on it"))
+    odd = [x for x in a.keep or () if fold(x) not in {"notes", "all", *(fold(k[2:]) for k in own)}]
+    if odd:
+        raise Stop("There is no '%s' to keep. There is: notes, all%s" % (odd[0], "".join(", " + k[2:] for k in own)))
+    kept = lambda k: k.startswith("x:") and ("all" in keep or fold(k[2:]) in keep or k == "x:Also on it" and not a.no_owners) or k == "notes" and bool(keep & {"all", "notes"})
+    # where the dates go
+    typed = [num(t["f"][k]) for t in ts for k in ("start", "due") if t["f"].get(k) and not (k == "start" and t["id"] in leveled)]
+    began = [cal.span(F0[t["id"]]["f"], up(t["f"].get("days", 1)), None, -1) if st(t) == "done" and not t["f"].get("begun") and t["f"].get("days") else F0[t["id"]]["s"] for t in ts if F0[t["id"]]["dated"]]
+    first = min(typed + began, default=P.today)
+    end = num(src["f"].get("due")) or max(typed or [F0[t["id"]]["f"] for t in ts], default=P.today)
+    old, new = (end, num(P.day(a.due))) if a.due else (first, num(P.day(a.start))) if a.start else (first, first)
+
+    def move(d):
+        """The same weekday if it all moves by whole weeks, else as many working days from the start or the end. A working day stays one."""
+        if (new - old) % 7 == 0:
+            return cal.step(d + new - old, None, -1) if d != old and new != old and cal.free(d, None) else d + new - old
+        n = cal.count(d, old - 1, None) if d < old else cal.count(old + 1, d, None)
+        return new if d == old or not n else cal.span(new - 1, n, None, -1) if d < old else cal.span(new + 1, n, None)
+
+    def due(t):
+        d, pace = num(t["f"]["due"]), t["f"].get("every", "")
+        x = move(d)
+        if pace[-1:] == "w":  # still on a Thursday
+            x += (d - x) % 7
+        elif pace[-1:] == "m" and new != old:  # still on the 1st
+            of, day = lambda d: date.fromordinal(d + EPOCH).day, month_day(P.S, t)
+            while of(x) != day and not (of(x) < day and of(x + 1) == 1):
+                x += 1
+        return iso(x)
+    pr, begins = new_id("pr"), move(first)
+    f = {k: v for k, v in src["f"].items() if k == "goal" or k == "owner" and not a.no_owners or kept(k)}
+    when = P.day(a.due) if a.due else iso(move(num(src["f"]["due"]))) if src["f"].get("due") else None
+    P.put("project", pr, dict(f, name=a.name, **({"due": when} if when else {})))
+    outside, waiting = [], 0
     for t in ts:
-        f = {k: v for k, v in t["f"].items() if k in ("title", "section", "days", "lead", "prio", "notes", "every") or k.startswith("x:") or (k == "owner" and not a.no_owners)}
-        for k in ("start", "due"):
-            if t["f"].get(k):
-                f[k] = move(t["f"][k])
-        if t["f"].get("after"):
-            to = lambda d: ids.get(d) or ids.get(turn(d)[0], d)
-            f["after"] = list(dict.fromkeys(to(d) for d in t["f"]["after"]))
-            f.update({"gap:" + to(k[4:]): g for k, g in t["f"].items() if k.startswith("gap:")})
-        if t["f"].get("parent"):
-            f["parent"] = ids.get(t["f"]["parent"], t["f"]["parent"])
-        P.put("task", ids[t["id"]], dict(f, project=new))
-    F = forecast(P.S, P.today)
+        f = {k: v for k, v in t["f"].items() if k in ("title", "section", "days", "lead", "prio", "every") or k == "owner" and not a.no_owners or kept(k)}
+        if t["f"].get("start") and t["id"] not in leveled:
+            f["start"] = iso(move(num(t["f"]["start"])))
+        if t["f"].get("due"):
+            f["due"] = due(t)
+        links = {}
+        for d in t["f"].get("after") or ():
+            y = P.S.get(d)
+            if turn(d)[0] in ids:
+                links[ids[turn(d)[0]]] = t["f"].get("gap:" + d)
+            elif y and not y["f"].get("deleted") and st(y) != "done":  # work it shares with other projects
+                links[d] = t["f"].get("gap:" + d)
+                outside.append("'%s' for '%s'" % (label(t), P.full(y)))
+        links.pop(ids[turn(t["id"])[0]], None)  # one time round waited for the last
+        if links:
+            f.update({"after": list(links)}, **{"gap:" + d: g for d, g in links.items() if g})
+        if turn(t["f"].get("parent", ""))[0] in ids:
+            f["parent"] = ids[turn(t["f"]["parent"])[0]]
+        elif not {"start", "due"} & set(f) and not set(links) & set(ids.values()) and begins > P.today and F0[t["id"]]["dated"]:
+            f["start"] = iso(begins)
+            waiting += 1
+        P.put("task", ids[turn(t["id"])[0]], dict(f, project=pr))
+    F1 = forecast(P.S, P.today)
+    tx = None if a.dry_run else P.save()
     print("copied %s to %s" % (many(len(ts), "task"), a.name))
-    print(project_line(P, F, P.S[new]))
-    print("NOTHING SAVED: this was a what-if" if a.dry_run else "saved %s" % P.save())
+    print(project_line(P, F1, P.S[pr]))
+    late = [t for t in tasks_of(P.S, pr) if F1[t["id"]]["late"]]
+    if late:
+        print("LATE from the start, so there is too little time for the sizes and links: %s" % ("; ".join(label(t) for t in late[:8]) + (" and %d more" % (len(late) - 8) if len(late) > 8 else "")))
+    if not (a.due or a.start) and (typed or src["f"].get("due")):
+        print("Its dates are the old ones. --due or --start moves them.")
+    elif waiting:
+        print("%s with no date can start from %s" % (many(waiting, "task"), nice(begins, P.today)))
+    if outside:
+        print("still waits for work outside this project: %s" % "; ".join(outside[:6]) + (" and %d more" % (len(outside) - 6) if len(outside) > 6 else ""))
+    said_ = sum(n["f"].get("on") in {src["id"], *(t["id"] for t in tasks_of(P.S, src["id"]))} for n in live(P.S, "note"))
+    noted, gone = sum("notes" in t["f"] for t in ts), [k[2:] for k in own if not kept(k)]
+    out = [x for x in ("the notes of %s (--keep notes)" % many(noted, "task") if noted and not kept("notes") else "", "%s of your own: %s (--keep \"%s\", or --keep all)" % (many(len(gone), "field"), ", ".join(gone[:12]) + (" and %d more" % (len(gone) - 12) if len(gone) > 12 else ""), gone[0]) if gone else "",
+                       many(said_, "comment") if said_ else "", "%s set by `level`, for other weeks than these" % many(len(leveled), "start") if leveled else "") if x]
+    if out:
+        print("left out: " + "; ".join(out))
+    tell_load(P, F0, F1)
+    print("NOTHING SAVED: this was a what-if" if a.dry_run else "saved %s" % tx)
 
 
 def cmd_view(P, a):
@@ -2109,6 +2409,9 @@ def cmd_export(P, a):
     gapped = any(k.startswith("gap:") for t in live(P.S, "task") for k in t["f"])
     head += ["Blocked By with Gaps"] if gapped else []  # by itself: other tools look for plain names in the column before it
     head += ["Status Kind"] if kinds else []
+    comes = any(t["f"].get("every") for t in live(P.S, "task"))
+    head += ["Repeats"] if comes else []
+    pace = lambda v: "every " + ("" if v[:-1] == "1" else v[:-1] + " ") + {"d": "day", "w": "week", "m": "month"}[v[-1]] + ("" if v[:-1] == "1" else "s")
     head += [k[2:] + (" (yours)" if k[2:] in head else "") for k in own]
     lab = lambda i: label(P.S[i]) if i in P.S else ""
     said = {}
@@ -2118,7 +2421,7 @@ def cmd_export(P, a):
     for t in live(P.S, "task"):
         f, r = t["f"], F[t["id"]]
         rows.append([t["id"], label(t), f.get("section", ""), stage(P.S, t)["name"], P.owner(t) or "", P.S[f["owner"]]["f"].get("email", "") if f.get("owner") in P.S else "", f.get("start", ""), f.get("due", ""), f.get("done_at", ""), f.get("days", ""), f.get("lead", ""),
-                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + ([SAY[st(t)]] if kinds else []) + [f.get(k, "") for k in own])
+                     iso(r["s"]) if r["dated"] else "", iso(r["f"]) if r["dated"] else "", lab(f.get("project")), lab(f.get("parent")), ", ".join(lab(d) for d in f.get("after") or ()), f.get("prio", ""), f.get("notes", ""), "\n".join(said.get(t["id"], []))] + ([gaps_of(t)] if gapped else []) + ([SAY[st(t)]] if kinds else []) + ([pace(f["every"]) if f.get("every") and st(t) != "done" else ""] if comes else []) + [f.get(k, "") for k in own])
     if a.out and a.out.lower().endswith(".xlsx"):
         sheet(a.out, head, rows)
     else:
@@ -2229,6 +2532,14 @@ def once(xs):
     return dict(xs)
 
 
+def let_go(words):
+    try:
+        sys.stdout.write(words.getvalue())
+        sys.stdout.flush()
+    except OSError:
+        sys.stdout = open(os.devnull, "w")
+
+
 def main(argv=None):
     for s in (sys.stdout, sys.stderr, sys.stdin):
         if hasattr(s, "reconfigure"):
@@ -2300,7 +2611,18 @@ def main(argv=None):
     p.add_argument("--no-notes", action="store_true", help="leave notes out, for a report that goes outside")
     cmd("check", "what would make the forecast wrong")
     cmd("find", "search everything").add_argument("words", nargs="+")
-    cmd("recent", "the latest changes").add_argument("-n", type=int, default=10)
+    p = cmd("recent", "the latest changes, or every change to one thing")
+    p.add_argument("ref", nargs="?")
+    p.add_argument("-n", type=int, help="how many; 10, or all of them for one thing")
+    p = cmd("move", "many tasks at once: later, sooner, or to someone else", True)
+    p.add_argument("what", help="a project, a person, a task with its parts, or all")
+    p.add_argument("fields", nargs="*", help="+3w or -2d from where they are, or field=value such as owner=Lee")
+    p.add_argument("--promises", action="store_true", help="move the promised dates too")
+    p.add_argument("--after", metavar="DAY", help="only what the forecast starts after this day")
+    p.add_argument("--project", help="only in this project")
+    p.add_argument("--owner", help="only this person's")
+    p.add_argument("--section", help="only in this section")
+    p.add_argument("--source")
     cmd("undo", "reverse a change", True).add_argument("tx", nargs="?")
     p = cmd("copy", "the same project again, with new dates", True)
     p.add_argument("project")
@@ -2308,6 +2630,7 @@ def main(argv=None):
     p.add_argument("--due", help="its last date")
     p.add_argument("--start", help="its first date")
     p.add_argument("--no-owners", action="store_true")
+    p.add_argument("--keep", action="append", metavar="WHAT", help='what is left out otherwise: notes, a field of your own such as "Budget", or all')
     p = cmd("view", "one HTML file to look at or send")
     p.add_argument("project", nargs="?")
     p.add_argument("--out")
@@ -2329,7 +2652,7 @@ def main(argv=None):
         if argv[n - 1] in ("--since", "--at", "--due", "--start") and re.match(r"-\d+[dw]$", argv[n]):
             argv[n - 1:n + 1] = [argv[n - 1] + "=" + argv[n]]
     a, more = top.parse_known_args(argv)
-    if more and hasattr(a, "fields") and all(re.match(r"[^-=][^=]*=", x) for x in more):  # name=value written after an option
+    if more and hasattr(a, "fields") and all(re.match(r"[^-=][^=]*=", x) or a.cmd == "move" and SHIFT.match(x) for x in more):  # name=value, or how far to move, written after an option
         a.fields = list(a.fields) + more
     elif more:
         top.error("I don't know what to do with: %s. A name that begins with - goes last, after --" % " ".join(more))
@@ -2337,6 +2660,10 @@ def main(argv=None):
         top.print_help()
         return 0
     hold = contextlib.ExitStack()
+    if hasattr(a, "dry_run"):  # a change is saved before anything is said: whoever is reading may stop listening
+        words = io.StringIO()
+        hold.callback(let_go, words)
+        hold.enter_context(contextlib.redirect_stdout(words))
     try:
         if a.cmd == "init":
             cmd_init(a)
@@ -2394,12 +2721,13 @@ def main(argv=None):
             tarry_import.run(sys.modules[__name__], P, a)
             return 0
         else:
-            {"today": cmd_today, "plan": cmd_plan, "get": cmd_get, "why": cmd_why, "load": cmd_load, "report": cmd_report, "check": cmd_check, "find": cmd_find, "recent": cmd_recent, "undo": cmd_undo, "copy": cmd_copy,
+            {"today": cmd_today, "plan": cmd_plan, "get": cmd_get, "why": cmd_why, "load": cmd_load, "report": cmd_report, "check": cmd_check, "find": cmd_find, "recent": cmd_recent, "undo": cmd_undo, "copy": cmd_copy, "move": cmd_move,
              "view": cmd_view, "export": cmd_export}[a.cmd](P, a)
             return 0
         commit(P, a)
         return 0
     except Stop as e:
+        hold.close()
         print("STOPPED: %s" % e, file=sys.stderr)
         return 2
     except BrokenPipeError:

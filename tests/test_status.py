@@ -129,7 +129,7 @@ class Own(B.Base):
         self.assertNotIn("not written down", self.ok("today"))
         self.assertIn("With client", self.ok("report", "--since", "2027-01-01", day="2027-01-05"))
         self.assertIn("Copy", self.ok("find", "in review"))
-        self.assertIn("status=doing, word=In review", self.ok("recent").replace("begun=2027-01-04, ", ""))
+        self.assertIn("Copy: status: In review", self.ok("recent"))
         self.assertEqual(json.loads(self.ok("get", "Copy", "--json"))["word"], "In review")
         rows = list(csv.DictReader(io.StringIO(self.ok("export"))))
         self.assertEqual([(r["Status"], r["Status Kind"]) for r in rows], [("In review", "Doing"), ("With client", "Waiting"), ("Doing", "Doing")])
