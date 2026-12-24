@@ -339,6 +339,7 @@ Paint|Ana|2027-01-08
 ||
 Item|Deadline|Assigned to
 Tile|2027-01-12|Ben"""), {"Paint": {"owner": "Ana"}, "Tile": {"owner": "Ben", "due": "2027-01-12"}}, loses=["Item", "Deadline", "Assigned to"])
+shape("a second table far down the sheet", [["Task", "Owner"]] + [["Job %d" % n, "Ana"] for n in range(60)] + [[], ["Item", "Deadline", "Assigned to"], ["Tile", "2027-01-12", "Ben"]], {**{"Job %d" % n: {"owner": "Ana"} for n in range(60)}, "Tile": {"owner": "Ben", "due": "2027-01-12"}}, loses=["Item", "Deadline", "Assigned to"])
 shape("task and subtask columns", table("""
 Task|Subtask|Assigned to|Due
 Kitchen|Order units|Ana|2027-01-08
@@ -448,6 +449,28 @@ One|1
 Two|0.5
 Three|0"""), {"One": {"status": "done"}, "Two": {"status": "doing", "x:% complete": "50"}, "Three": {"status": None}}, loses=["1", "0.5", "0"])
 shape("days without a year in Excel", book(("Plan", [["Task", "When"], ["One", V("daymonth", 46391)], ["Two", 46395]])), {"One": {"due": "2027-01-04"}, "Two": {"due": "2027-01-08"}}, file="dm.xlsx")
+
+shape("no word says what the other columns are", table("""
+Deliverable|Ana|Ben
+Spec|R|A
+Build|A|R"""), {"Spec": {"x:Ana": "R"}, "Build": {"x:Ben": "R"}})
+shape("a total with a word after it", table("""
+Task|Hours|Cost
+Paint|8|$90
+Total station survey|4|$50
+Total hours|12|$140"""), {"Paint": {"days": 1}, "Total station survey": {}}, "Total hours")
+shape("stars for priority", table("""
+Task|Priority|Status
+Paint|\u2605\u2605\u2605|50%
+Tile|High \U0001f525|100%"""), {"Paint": {"x:Priority": "\u2605\u2605\u2605", "status": "doing"}, "Tile": {"prio": "high", "status": "done"}}, loses=["High \U0001f525"])
+shape("a stretch of days without a year", table("""
+Task|Dates
+Paint|Jan 8 - Jan 12
+Tile|8-12 Jan"""), {"Paint": {"start": "2027-01-08", "due": "2027-01-12"}, "Tile": {"due": None, "x:due": "8-12 Jan"}}, "8-12 Jan")
+shape("last name first, or two people", table("""
+Task|Assigned to
+Paint|Nair, Priya
+Tile|Cole, Ben"""), {"Paint": {"owner": "Nair", "x:Also on it": "Priya"}, "Tile": {"owner": "Cole"}}, "two people")
 
 # ---- how a file is written
 ROWS = [["Task", "Owner", "Due", "Notes"], ["Café repaint", "Zoë Núñez", "2027-01-08", "£300 – half now"], ["Tiles", "Ana", "2027-01-12", ""]]
@@ -652,6 +675,13 @@ class Again(test_tarry.Base):
         self.assertIn("2 tasks brought in", self.ok("import", self.put("b.csv", "ID|Task|Owner\n1|Sing|Ana\n2|Dance|Ben")))
         self.assertIn("1 of them changed", self.ok("import", self.put("a.csv", "ID|Task|Owner\n1|Paint the hall|Ana\n2|Tile|Ben")))
         self.assertEqual(sorted(T.label(t) for t in T.live(T.Plan(self.d).S, "task")), ["Dance", "Paint the hall", "Sing", "Tile"])
+
+    def test_what_it_cannot_read_it_says(self):
+        self.assertIn("turned on its side", self.no("import", self.put("a.csv", "Task|Paint|Tile\nOwner|Ana|Ben\nDue|2027-01-08|2027-01-09")))
+        self.assertIn("No header? Put one in", self.no("import", self.put("b.csv", "Buy flowers|Ana|3/4/2027\nBook band|Ben|3/9/2027")))
+        p = self.put("c.csv", "Chore|Mon|Tue\nDishes|Ana|Ben\nBins||Ana")
+        self.no("import", p)
+        self.assertIn("2 tasks brought in", self.ok("import", p, "--map", "Chore=title"))
 
     def test_thousands_of_rows(self):
         import time

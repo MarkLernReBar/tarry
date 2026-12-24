@@ -15,18 +15,18 @@ description: >
 |---|---|
 | Asana | In the project: the arrow by its name, Export/Print, CSV. One file per project |
 | monday.com | In the board: the three dots, More actions, Export board to Excel. Tick subitems, and updates to keep the comments |
-| Trello | Board menu, Print, export, and share, Export as JSON |
+| Trello | Board menu, Print, export, and share, Export as JSON (it has the comments; the CSV of a Premium board works too, without them) |
 | Jira, ClickUp, Notion, Smartsheet, Planner, Project | Their CSV or Excel export, as it comes. Their own headers are understood, durations such as `5 days` and `2h 30m` too |
-| Anything else | CSV or Excel with a header row |
+| Anything else | CSV or Excel with a header row, as they keep it: a title above the table, headings or totals between the tasks, merged cells, a sheet for each month and bars drawn in cells are all understood |
 
 Menus move; if theirs looks different, look it up. If the tool's connector is on, you can read the tasks through it instead: save what it returns to files and turn it into a CSV with the headers
 `Name, Section, Assignee, Assignee Email, Start Date, Due Date, Status, Completed At, Days, Projects, Parent task, Blocked By (Dependencies), Notes`. Only read from it.
 
 ## Bring it in
 
-1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`; a size in hours is `--map "Its header=hours"`. If no column is called a name it picks one and says which: check that it is the right one. Everything under one project: `--project "Name"`.
-2. Run it without `--dry-run`. One undo takes it all back out. The same file again adds nothing twice, and it doesn't update what is here already (without an id column a task is known by its name and section, so one renamed since comes in as new).
-3. Check the counts against theirs. Say what didn't come: attachments, automations and forms are not in these exports, and neither are comments, except monday.com's updates, which arrive as notes. A link that went round in a circle is left out and named: ask which way it really goes. Only "starts when the other is finished" is kept: a gap between two tasks, or a link start to start, is named and left out. Columns with no field here are kept on each task as `x:`, and so is a priority such as P0 or P1: both count as high here, `x:Priority` has theirs.
+1. Rehearse: `T import <file> --dry-run`. Read all of what it says. A column it didn't understand: `--map "Its header=due"`; a size in hours is `--map "Its header=hours"`. It says what it assumed (which column names the tasks, `read 'Lead' as owner`, headings, how 3/4 was read, a year nobody wrote) and what it left out: check each against the file, and show the user the ones you can't settle. A column read wrongly: `--map "Its header=x:Its header"` keeps it as text. Everything under one project: `--project "Name"`.
+2. Run it without `--dry-run`. One undo takes it all back out. The same file again adds nothing. A newer copy, under the same file name, updates what changed in it; where the plan was changed too, the plan stays and it says so; a task that has gone from the file is named, not deleted. Without an id column a task is known by its name, so one renamed since comes in as new.
+3. Check the counts against theirs. Say what didn't come: attachments, automations and forms are not in these exports, and neither are comments, except monday.com's updates and the latest ones in Trello's JSON, which arrive as notes. Archived Trello cards are left out and named. A cancelled task counts as done, and keeps its word. A link that went round in a circle is left out and named: ask which way it really goes. Only "starts when the other is finished" is kept: a gap between two tasks, or a link start to start, is named and left out. Columns with no field here are kept on each task as `x:`, and so is a priority such as P0 or P1: both count as high here, `x:Priority` has theirs. So are dates that aren't a day (ASAP, Q1), a size such as 2-3d or XL, and an owner such as All or TBD: go through them with the user.
 
 ## Make it worth the move
 

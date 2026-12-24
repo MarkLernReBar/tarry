@@ -1,6 +1,6 @@
-"""Brings in an export: Asana (CSV or JSON), monday.com (Excel or CSV), Trello (JSON), Microsoft Planner and Project, Jira, ClickUp, Smartsheet, Notion, or any table with a header row.
+"""Brings in an export: Asana (CSV or JSON), monday.com (Excel or CSV), Trello (JSON or CSV), Microsoft Planner and Project, Jira, ClickUp, Smartsheet, Notion, or any table with a header row.
 
-Every task gets an id worked out from the export, so bringing the same export in twice changes nothing.
+Every task gets an id worked out from the export, so bringing the same export in twice changes nothing, and a newer copy of it changes what nobody has changed here.
 Columns Tarry has no field for are kept on the task as x:<column>. Where it had to guess, it says so.
 """
 import collections, csv, hashlib, io, json, os, re, unicodedata, zipfile
@@ -11,7 +11,7 @@ HEADS = {  # header, folded -> what it means here
     "key": "task id,item id,item id (auto generated),id,issue key,card id", "key2": "issue id", "wbs": "wbs,wbs code,wbs number,outline number,#,no,nr,num,row", "level": "outline level,level,indent level",
     "title": "name,task,task name,title,task title,item,item name,summary,subject,card name,to-do,to do", "sub": "subtask,sub-task,sub task,subtasks,sub-tasks,subtask name",
     "section": "section/column,section,group,list,list name,bucket,bucket name,phase,stage",
-    "owner": "assignee,person,people,owner,assigned to,assignees,responsible,members,who,by whom,resource names,resource,lead,dri,pm,account manager,author", "email": "assignee email,email",
+    "owner": "assignee,person,people,owner,assigned to,assignees,responsible,members,who,by whom,resource names,resource,lead,dri,pm,account manager,author,agent", "email": "assignee email,email",
     "start": "start date,start,timeline - start,timeline start,begin,planned start", "start2": "start date text",
     "due": "due date,due,deadline,date,end date,end,timeline - end,timeline end,finish,finish date,target date,due on,by when,timeline,dates", "due2": "due date text",
     "status": "status,state,progress", "percent": "% complete,percent complete,%,percentage", "done_at": "completed at,completed,completed on,completion date,completed date,done date,date completed,date closed,date done,resolved,resolved date,actual finish,actual end,done,complete,finished,due complete",
@@ -31,7 +31,7 @@ ABROAD_HEADS = {  # the same in other languages, where a date such as 3/4 is 3 A
     "notes": "beschreibung,bemerkung,bemerkungen,notizen,notiz,descripcion,detalle,notas,nota,descricao,observacoes,commentaire,commentaires,remarques,note,opmerkingen,備考,メモ,备注", "project": "projekt,proyecto,projet,projeto,progetto", "prio": "prioritat,prioridad,priorite,prioridade,priorita,prioriteit,優先度",
     "after": "vorganger,depende de,dependencias,depend de,dipende da", "parent": "ubergeordnete aufgabe,tarea principal",
 }
-WEAK = {"date", "dates", "timeline", "name", "item", "state", "progress", "details", "text", "people", "who", "lead", "pm", "author", "account manager", "email", "list", "group", "level", "row", "num", "level", "nome", "nom", "nombre", "nota", "notas", "note", "fase", "size", "late", "url", "complete", "done"}  # may mean something else: a clearer header goes first
+WEAK = {"date", "dates", "timeline", "name", "item", "state", "progress", "details", "text", "people", "who", "lead", "pm", "author", "agent", "account manager", "email", "list", "group", "level", "row", "num", "nome", "nom", "nombre", "nota", "notas", "note", "fase", "size", "late", "url", "complete", "done"}  # may mean something else: a clearer header goes first
 GUESS = [(k, re.compile(x)) for k, x in (  # a header with other words around it, if what is in the column fits
     ("key", r"^(?!client|customer|parent|epic|order|company)(?:\w+ )?(?:id|ref)$|^(?:task|item|issue|bug|ticket|activity|defect|story|card) (?:#|no|number|code|key|ref)$"), ("start", r"^(?!.*actual).*\b(?:start|begin|starts)\b"), ("done_at", r"\bactual (?:end|finish)|\bcomplet(?:ed|ion) (?:date|on)\b|^date (?:completed|finished|closed)"),
     ("due", r"^(?!.*\b(?:found|reported|created|opened|logged|raised|received|meeting|chang\w*|modified|updated|order|invoice|birth|last|actual|sent|added|approved|days|signed|hired|paid|complet\w*|closed)\b).*\b(?:due|deadline|finish|end|date|needed by|when|by when|eta)\b"),
@@ -40,7 +40,7 @@ GUESS = [(k, re.compile(x)) for k, x in (  # a header with other words around it
 HOURS = re.compile(r"^(?:est\w*\.?|effort|planned|size|time|remaining)?[ (]*(?:hrs?|hours)\.?\)?$|^(?:est\w*\.?|effort|size|time)\b.*\b(?:hrs?|hours)\b")
 ABROAD_FIND = {h: k for k, hs in ABROAD_HEADS.items() for h in hs.split(",")}
 FIND = dict(ABROAD_FIND, **{h: k for k, hs in HEADS.items() for h in hs.split(",")})
-DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%", "resolved", "erledigt", "fertig", "hecho", "completado", "termine", "fait", "concluido", "feito", "completato", "fatto", "klaar", "gereed", "voltooid", "\u5b8c\u4e86", "\u5b8c\u6210", "published", "delivered", "launched", "deployed", "released", "merged", "fixed", "\u2611", "\u2705", "\u2713", "\u2714", "\u2611\ufe0f", "\u2714\ufe0f"}
+DONE = {"done", "complete", "completed", "finished", "closed", "true", "yes", "shipped", "100%", "resolved", "erledigt", "fertig", "hecho", "completado", "termine", "fait", "concluido", "feito", "completato", "fatto", "klaar", "gereed", "voltooid", "\u5b8c\u4e86", "\u5b8c\u6210", "published", "delivered", "launched", "deployed", "released", "merged", "fixed", "solved", "\u2611", "\u2705", "\u2713", "\u2714", "\u2611\ufe0f", "\u2714\ufe0f"}
 TICKS = {"x", "y", "1", "ok", "\u2713", "\u2714", "\u2611", "\u2705", "\u2714\ufe0f", "\u2611\ufe0f", "si", "ja", "oui", "sim"}  # in a column that asks whether it is done
 UNTICKED = {"false", "no", "n", "0", "\u2610", "\u2717", "\u2718", "\u274c", "nein", "non", "nao", "nee", "not started", "not done", "open", "pending", "to do", "todo"}
 CLOSED = {"cancelled", "canceled", "won't do", "wont do", "won\u2019t do", "won't fix", "wontfix", "dropped", "abandoned", "rejected", "duplicate", "withdrawn", "abgebrochen", "cancelado", "annule", "annullato", "geannuleerd"}  # there is no work left in it
@@ -144,7 +144,7 @@ def fits(m, k, sure, vs):
     if k in ("status", "done_at") and all(map(number, vs)) and not set(vs) <= {"0", "1"} and share(lambda v: day(v) is not None or bool(re.match(r"^[3-7]\d{4}$", v))) < .5:
         return "percent"
     if k in ("due", "start", "done_at"):
-        got = share(lambda v: when(v, False, NOW)[0] is not None or bool(SLASHED.match(v)) or k != "start" and any(SLASHED.match(x) or day(x) for x in re.split(r" (?:to|-|\u2013|\u2192) ", v)))
+        got = share(lambda v: when(v, False, NOW)[0] is not None or bool(SLASHED.match(v)) or k != "start" and any(when(x, False, NOW)[0] for x in re.split(r" (?:to|-|\u2013|\u2192) ", v)))
         ticks = share(lambda v: m.fold(v) in DONE | TICKS | UNTICKED) if k == "done_at" else 0
         return k if got + ticks > (.4 if sure == 2 else 0) else None
     if k == "percent":
@@ -373,8 +373,8 @@ def whole(x):
 
 def find_header(m, rows, extra):
     """Where the header is: the row, near the top, whose cells say the most about what is under them. None if there is none."""
-    best = (0, None)
-    for at, r in enumerate(rows[:40]):
+    best, top = (0, None), next((n for n, r in enumerate(rows) if any(r)), 0)
+    for at, r in enumerate(rows[top:top + 40], top):
         cells = [x for x in r if x]
         ks = {k if k != "title" or s != 3 else "name" for k, s in (means(m, extra, h) for h in cells if len(h) < 60) if k}
         score = len(ks) + .5 * ("title" in ks) + .5 * (any(plain(m, h) in NAMES for h in cells)) + .3 * (sum(bool(TIME.match(m.fold(h))) or day(h) is not None for h in cells) > 2 and not day(cells[0]))
@@ -417,8 +417,11 @@ def tables(m, rows, extra, tell, merged=()):
     names = [m.fold(h) for h in heads]
     body = [r for i, r in enumerate(rows) if i > at + low and any(r)]
     fields, t = columns(m, extra, heads, body, tell)
-    if t is None or not any(k and k not in ("title", "skip") for k in fields) and len([h for h in heads if h]) > 1 and not any(TIME.match(h) for h in names):
+    if t is None or not any(k and k not in ("title", "skip") for k in fields) and len([h for h in heads if h]) > 1 and not any(TIME.match(h) for h in names) and means(m, extra, heads[t])[1] > 1 and plain(m, heads[t]) not in NAMES:
         return []
+    first_col = [r[t] for r in body if t < len(r) and r[t]]
+    if len(first_col) > 1 and all(means(m, extra, x)[1] < 2 and means(m, extra, x)[0] not in ("title", None) for x in first_col):
+        raise m.Stop("That table is turned on its side: each task is a column. In Excel copy it, Paste Special, Transpose, save that, and try again.")
     again = lambda r: t < len(r) and t < len(rows[first]) and m.fold(r[t]) == m.fold(rows[first][t]) != "" and 2 * same(r) > len([h for h in rows[first] if h]) or len([x for x in r if x]) > 1 and [m.fold(x) for x in r if x] == [m.fold(h) for h in rows[first] if h]
     monday = "subitems" in names or any(h.startswith("item id (auto") for h in names) or any(again(r) for r in rows[at + 1:])
     above = [" ".join(x for x in r if x) for r in rows[:at - (1 if heads != rows[at] and not low else 0)] if any(r)]
@@ -433,7 +436,8 @@ def tables(m, rows, extra, tell, merged=()):
     lists = "space name" in names  # ClickUp calls a project a list
     lined = {n for n, h in enumerate(heads) if not h and [r[n] for r in body if n < len(r) and r[n]] == [str(i + 1) for i in range(len([1 for r in body if n < len(r) and r[n]]))]}  # a column that only counts the rows
     bars = bar_columns(m, heads, fields, body)
-    out, sub, last, top, blank, start = [], None, None, None, True, at + low
+    rank = lambda hs: sorted(range(len(hs)), key=lambda n: means(m, extra, hs[n])[1] if hs[n] else 9)  # the clearest header first, where two columns are for one thing
+    order, out, sub, last, top, blank, start = rank(heads), [], None, None, None, True, at + low
     i = at + low
     while i + 1 < len(rows):
         i += 1
@@ -458,7 +462,7 @@ def tables(m, rows, extra, tell, merged=()):
                 if not any(x) or x[0]:
                     break
                 under.append(x)
-            sub = (r, columns(m, extra, r, under, collections.defaultdict(list))[0])
+            sub = (r, columns(m, extra, r, under, collections.defaultdict(list))[0], rank(r))
             continue
         if blank and out and len(full) > 1 and "title" in [means(m, extra, r[n])[0] for n in full] and all(means(m, extra, r[n])[1] < 9 for n in full):  # another table further down, with columns of its own
             return settle(m, out, tell) + tables(m, [[]] * i + rows[i:], extra, tell, {k: v for k, v in dict(merged).items() if k[0] > i})
@@ -471,8 +475,8 @@ def tables(m, rows, extra, tell, merged=()):
                 continue
         blank = False
         row = {"_group": group, "_board": board, "_line": i - start, "_row": i + 1, "_h": {}}
-        hs, ks = sub if sub and not r[0] else (heads, fields)
-        for n in sorted(range(len(hs)), key=lambda n: means(m, extra, hs[n])[1] if hs[n] else 9):
+        hs, ks, ns = sub if sub and not r[0] else (heads, fields, order)
+        for n in ns:
             v = r[n] if n < len(r) else ""
             k = ks[n]
             if m.fold(v) in ERRORS:
@@ -512,8 +516,8 @@ def tables(m, rows, extra, tell, merged=()):
             row["title"], row["_under"] = row.pop("sub"), top
         elif row.get("title"):
             last = top = row
-        if row.get("title") and re.match(r"^(?:(?:grand |sub-?)?totals?|sum|summe|gesamt|total general|totale|totaal)\b[: ]*$", m.fold(row["title"])) and not any(row.get(k) for k in ("owner", "due", "start", "status")):
-            tell["totals"].append(row["title"])
+        if re.match(r"^(?:grand |sub-?)?(?:totals?|sum|summe|gesamt|totale|totaal)\b(?: \w+)?[: ]*$", m.fold(row.get("title") or "")) and all(n == t or re.match(r"^[^\w]*[\d.,: ]+\W*[a-z]{0,5}$", r[n].lower()) for n in full):
+            tell["totals"].append(" ".join(r[n] for n in full))
         elif row.get("title"):
             out.append(row)
         elif not monday:
@@ -769,7 +773,7 @@ def run(m, P, a):
     gone = set(map(id, gone))
     rows = [r for r in rows if id(r) not in gone]
     if not rows:
-        raise m.Stop("No tasks found. The file needs a header row with a name column (Name, Task or Title) and at least one more. If yours is called something else: --map \"Its name=title\"")
+        raise m.Stop("No tasks found. The file needs a header row with a name column (Name, Task or Title) and at least one more. No header? Put one in. If yours is called something else: --map \"Its name=title\"")
     for r in rows:
         r["title"] = " ".join(m.CONTROL.sub("", str(r["title"])).split()) or "(untitled)"
         for k in ("due", "start", "done_at", "after", "blocks", "parent", "prio", "owner", "email", "key", "section", "project"):
@@ -786,7 +790,7 @@ def run(m, P, a):
             v = str(r.get(k) or "")
             for part in (" \u2192 ", " to ", " - ", " \u2013 "):  # a stretch of days in one cell
                 x, _, y = v.partition(part)
-                if y and day(x) and day(y) or y and SLASHED.match(x) and SLASHED.match(y):
+                if y and when(x, False, NOW)[0] and when(y, False, NOW)[0] and not x.isdigit() or y and SLASHED.match(x) and SLASHED.match(y):
                     r["start"], r["due"] = x, y
     slashed = [x for x in (SLASHED.match(str(r.get(k) or "")) for r in rows for k in ("due", "start", "done_at")) if x]
     first, second = [x for x in slashed if int(x[1]) > 12], [x for x in slashed if int(x[2]) > 12]
@@ -889,6 +893,9 @@ def run(m, P, a):
         return out
     pcs = [str(r["percent"]) for r in rows if r.get("percent")]
     parts_of_one = bool(pcs) and all(re.match(r"^[01](?:[.,]\d+)?$", x) for x in pcs)  # 0.5 for 50%, as Excel saves it
+    pairs = [r["owner"] for r in rows if r.get("owner")]
+    if len(set(pairs)) > 1 and all(re.match(r"^[^\W\d_]+, [^\W\d_]+$", x) for x in pairs):
+        tell["pairs"].append(pairs[0])
     projects, made, needs = {m.fold(m.label(p)): p["id"] for p in m.live(P.S, "project")}, [], {}
     for r in rows:
         for x in links(r["after"], r) if r.get("after") else []:
@@ -924,6 +931,7 @@ def run(m, P, a):
             on = m.fold(r.get("section") or "")
             r["status"] = on if on in DONE or m.ALIAS.get(on, on) in m.STATUS else None
         s, told = m.fold(r.get("status") or ""), r.get("status")
+        s = "" if s in BLANK else s
         s = s if s in DONE or s in m.ALIAS or s in ABROAD else re.sub(r"^[\W_]+|[\W_]+$", "", s) or s  # "\U0001f7e2 Done"
         ticked = m.fold(r.get("done_at") or "")
         finished = ticked and read(r["done_at"], "done_at")
@@ -979,7 +987,7 @@ def run(m, P, a):
         if n and "days" not in f and 0 < (n[0] or n[1] or 0) <= 2000:
             f["lead"] = whole(n[0] or n[1])
         p = m.fold(r.get("prio") or "")
-        p = p if p in HIGH else re.sub(r"^[\W_]+|[\W_]+$", "", p)
+        p = p if p in HIGH else re.sub(r"^[\W_]+|[\W_]+$", "", p) or p
         if p in HIGH or p in LOW:
             f["prio"] = "high" if p in HIGH else "low"
         if p and p not in ("high", "medium", "normal", "low", "none", "500"):  # P0 and P1 are both high here, and not the same thing to them
@@ -1056,7 +1064,7 @@ def run(m, P, a):
         print("  read %s. If that's wrong: undo, then --map \"Its header=x:Its header\" keeps one as text" % ", ".join("'%s' as %s" % (" ".join(h.split()), "its number" if k == "key" else k) for h, k in dict.fromkeys(tell["read"])))
     for k, say in (("wall", "one column per status was read as a board: %s"), ("headings", "rows read as headings, not as tasks: %s"), ("lone", "rows with only a name, brought in as tasks: %s"), ("down", "blank cells under '%s' were read as the one above"), ("bare", "a column with no header is kept as text: %s"),
                    ("totals", "left out, a row of totals: %s"), ("nameless", "left out, rows with no name: %s"), ("above", "above the table, not brought in: %s"), ("sheets", "sheets left out: %s"), ("bars", "%s"), ("errors", "cells that hold an Excel error, left out: %s"),
-                   ("unworked", "formulas that have not been worked out, left blank: %s. Open the file in Excel, save it, and import that"), ("nobody", "names no one person, so nobody owns it and it is kept as text: %s"), ("closed", "counted as done, because there is no work left: %s"),
+                   ("unworked", "formulas that have not been worked out, left blank: %s. Open the file in Excel, save it, and import that"), ("nobody", "names no one person, so nobody owns it and it is kept as text: %s"), ("pairs", "'%s' was read as two people. If it is a last and a first name, undo, and turn them round in the file"), ("closed", "counted as done, because there is no work left: %s"),
                    ("bare_days", "plain numbers under '%s' were read as days of work. If they are points or hours: --map \"Its header=x:Points\" or =hours")):
         if tell[k]:
             xs = list(dict.fromkeys(" ".join(x.split()) for x in tell[k]))
