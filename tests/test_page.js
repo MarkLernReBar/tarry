@@ -71,7 +71,8 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   assert.deepEqual([both.days, both.due], [3, '2027-01-06'])
   assert.equal(await ben.locator('#sheet input[type=number]').inputValue(), '3')
   // each links the other way round, neither having seen the other's: both are told, and either can undo it
-  const waits = async (p, n, on) => { await sheet(p, n); await p.locator('#sheet select').last().selectOption(on); await p.waitForTimeout(80) }
+  const yes = async (p) => { if (await p.locator('#out .go').isVisible()) await p.click('#out .go'); await p.waitForTimeout(80) } // a big change waits for Save
+  const waits = async (p, n, on) => { await sheet(p, n); await p.locator('#sheet select').last().selectOption(on); await p.waitForTimeout(80); await yes(p) }
   await ben.evaluate((e) => fake.push(e), H.change(await ben.evaluate(() => fake.events()), [{ do: 'task', as: 'q', set: { title: 'Photos', project: id('Site'), days: 1 } }], 'ben', today).events); await meet()
   const photos = [...(await state(ana)).values()].find((x) => x.f.title === 'Photos').id
   await waits(ana, 'Photos', id('Copy')); await waits(ben, 'Copy', photos); await meet(); await alike()
