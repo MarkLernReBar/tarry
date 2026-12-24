@@ -36,5 +36,6 @@ jobs:
       - run: node tests/test_page_page.js
       - run: node tests/test_page_ask.js
       - run: node tests/test_page_together.js
+      - run: node tests/test_page_check.js
       - run: node tests/test_page_news.js
       - run: node tests/test_page_helpers.js
