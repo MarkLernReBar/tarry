@@ -114,8 +114,7 @@ class Desk:
             heads = [d for d in f.get("after") or () if d in edge and T.gap_of(f.get("gap:" + d, ""))[0]]
             if heads:  # it follows the first day of these, so give it a stand-in for that day
                 f = dict({k: v for k, v in f.items() if k[:4] != "gap:" or k[4:] not in heads}, after=[d + "^" if d in heads else d for d in f["after"]], **{"gap:" + d + "^": f["gap:" + d] for d in heads})
-                xs.update({d + "^": {"id": d + "^", "k": "task", "pos": 0, "f": {"title": "-", "days": 0, "start": T.iso(at(d)["s"])}} for d in heads if T.st(self.T[d]) != "done"})
-                xs.update({d + "^": {"id": d + "^", "k": "task", "pos": 0, "f": self.over_with(at(d))} for d in heads if T.st(self.T[d]) == "done"})
+                xs.update({d + "^": {"id": d + "^", "k": "task", "pos": 0, "f": self.over_with(at(d))} for d in heads})  # finished or not, a gap counts from its first day
             xs[j] = dict(t, f=f)
             if f.get("owner") in self.people:
                 xs[f["owner"]] = self.people[f["owner"]]
