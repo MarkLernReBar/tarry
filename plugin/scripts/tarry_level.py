@@ -652,7 +652,7 @@ def tell(P, F, r, mon):
             print("  BUT that is week by week. Day by day, one promise is too tight in any order. " + tight)
     elif best:
         print("  It can't be done without breaking a promise. " + tight if tight else "  No set of starts was found that keeps every promise.")
-        print("  The cheapest break%s:" % ("" if len(ps) == 1 else "s, each a way by itself"))
+        print("  The cheapest break%s found:" % ("" if len(ps) == 1 else "s"))
         for n, p in enumerate(ps):
             print("  %s) %s" % ("abc"[n], broken(p)))
             starts(p, "     ")
