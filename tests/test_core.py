@@ -82,13 +82,14 @@ class Agree(unittest.TestCase):
         const S=()=>H.replay(ev),id=n=>H.live(S(),'task').find(t=>t.f.title===n).id;const bad=[];
         for(const s of [[{do:'set',ref:id('One'),set:{after:[id('Two')]}}],[{do:'set',ref:'nope',set:{title:'x'}}],[{do:'set',ref:id('One'),set:{due:'2027-02-30'}}],[{do:'zap'}],[{do:'set',ref:id('One'),set:{after:[id('One')]}}]])try{go(s);bad.push(s)}catch(e){if(!(e instanceof H.Stop))throw e}
         const c=go([{do:'done',ref:id('Two')}]);const two=H.live(S(),'task').filter(t=>t.f.title==='Two').map(t=>[t.id.split('~')[1]||'',t.f.status||'',t.f.due]);
-        ev.push(...H.undo(ev,c.tx,'me').events);const back=H.live(S(),'task').filter(t=>t.f.title==='Two').length;
-        console.log(JSON.stringify({bad,two,back,ev}))""" % json.dumps(os.path.join(ROOT, "app", "core.js"))
+        ev.push(...H.undo(ev,c.tx,'me').events);const again=go([{do:'done',ref:id('Two')}]);const thrice=H.live(S(),'task').filter(t=>t.f.title==='Two').map(t=>[t.f.status||'',t.f.due]);ev.push(...H.undo(ev,again.tx,'me').events);const back=H.live(S(),'task').filter(t=>t.f.title==='Two').length;
+        console.log(JSON.stringify({thrice,bad,two,back,ev}))""" % json.dumps(os.path.join(ROOT, "app", "core.js"))
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
         o = json.loads(r.stdout)
         self.assertEqual(o["bad"], [])
         self.assertEqual(o["two"], [["", "done", "2027-01-15"], ["2", "", "2027-01-22"]])
+        self.assertEqual(o["thrice"], [["done", "2027-01-15"], ["", "2027-01-22"]])
         self.assertEqual(o["back"], 1)
         self.assertTrue(all(T.sound(e) for e in o["ev"]))
         self.assertEqual([e["t"] for e in o["ev"]], sorted(e["t"] for e in o["ev"]))

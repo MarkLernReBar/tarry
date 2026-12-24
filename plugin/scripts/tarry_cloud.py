@@ -2,20 +2,26 @@
 
 The page's database holds the same log as the folder:
     log/<tx>      one document per change: {t, w, j}, j being the change's entries as JSON
-    base/b00001   older changes packed together: {j}
+    base/b00001-k3f9x2   older changes packed together: {j}. The ending is random, so two packers at once can't overwrite each other
 Changes are only ever added and each has its own id, so both sides can write at once.
 """
-import json, os
+import json, os, re, secrets
 
-PART = 180000  # characters of entries in one document; the database allows 256 KiB
+PART = 220000  # bytes of entries in one document as it is sent; the database allows 256 KiB
 PACK_AT = 400  # recent changes before they are packed together
 
 
 def _state(root):
     p = os.path.join(root, ".cloud.json")
     if os.path.isfile(p):
-        with open(p, encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(p, encoding="utf-8") as f:
+                s = json.load(f)
+            if isinstance(s, dict) and isinstance(s.get("sent"), list) and isinstance(s.get("log"), dict) and isinstance(s.get("base"), int):
+                return s
+        except ValueError:
+            pass
+        print("note: .cloud.json was damaged, so this starts again from what the page has. Nothing is lost by it; run `cloud in` before `cloud out`")
     return {"slug": None, "sent": [], "log": {}, "base": 0}
 
 
@@ -68,8 +74,8 @@ def _pull(m, root, files, slug):
             bad += 1
             continue
         es += got
-        if i.startswith("b") and i[1:].isdigit():
-            s["base"] = max(s["base"], int(i[1:]))
+        if re.match(r"b\d+(-\w+)?$", i):
+            s["base"] = max(s["base"], int(i[1:].split("-")[0]))
         else:
             s["log"][i] = ver
     if bad:
@@ -89,9 +95,9 @@ def _pull(m, root, files, slug):
         if (e["tx"], e["n"]) not in have:
             have.add((e["tx"], e["n"]))
             by.setdefault(m.slug(e["w"]), []).append(e)
-    for w, xs in by.items():
-        with open(os.path.join(root, "log", w + ".jsonl"), "a", encoding="utf-8", newline="\n") as f:
-            f.write("".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in xs))
+    with m.locked(root):
+        for w, xs in by.items():
+            m.append(os.path.join(root, "log", w + ".jsonl"), xs)
     s["sent"] = sorted({e["tx"] for e in es})
     s.pop("pending", None)
     _save(root, s)
@@ -121,14 +127,15 @@ def _push(m, root):
             json.dump(data, f, ensure_ascii=False)
         writes.append(({"op": "set", "path": path, "file_path": p}, os.path.getsize(p)))
     pack = [tx for tx in s["log"] if tx in txs] if len(s["log"]) + len(todo) > PACK_AT else []
-    small = lambda tx: len(json.dumps(txs[tx], ensure_ascii=False).encode("utf-8")) <= PART
+    room = lambda x: len(json.dumps(json.dumps(x, ensure_ascii=False), ensure_ascii=False).encode("utf-8"))  # text inside text, as it travels
+    small = lambda tx: room(txs[tx]) <= PART
     if len(todo) > 40 or pack or not all(map(small, todo)):  # a first upload, a big import or a lot of small changes
         part, size, base = [], 0, s["base"]
         for e in [e for tx in dict.fromkeys(pack + todo) for e in txs[tx]] + [None]:
-            n = len(json.dumps(e, ensure_ascii=False).encode("utf-8")) if e else 0
+            n = room(e) if e else 0
             if part and (e is None or size + n > PART):
                 base += 1
-                put("base/b%05d" % base, {"j": json.dumps(part, ensure_ascii=False, separators=(",", ":"))})
+                put("base/b%05d-%s" % (base, secrets.token_hex(4)), {"j": json.dumps(part, ensure_ascii=False, separators=(",", ":"))})
                 part, size = [], 0
             part.append(e)
             size += n

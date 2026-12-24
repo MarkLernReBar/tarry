@@ -147,8 +147,8 @@
       #out .mv { color: #ffb48f; }
       .btn { display: inline-block; border-radius: 8px; padding: 10px 16px; min-height: 44px; margin: 0 8px 10px 0; border: 1px solid var(--seam); }
       .btn.go { background: var(--ember); color: #1c0d05; border-color: var(--ember); font-weight: 600; }
-      #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 11; border-radius: 9px; padding: 11px 16px; display: flex; gap: 16px; max-width: calc(100vw - 24px); }
-      #toast button { text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+      #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 13; border-radius: 9px; padding: 11px 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; width: max-content; max-width: min(560px, calc(100vw - 24px)); }
+      #toast button { flex: none; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
       .empty { padding-block: 40px; max-width: 60ch; }
       .static #ask, .static .edit, .static #who { display: none; }
       @media (max-width: 1000px) { .band { background-size: 210px auto; } .band h1 { padding-right: 230px; } }
@@ -185,7 +185,8 @@
       {
         const H = window.Tarry, $ = (i) => document.getElementById(i), V = window.TARRY_VIEW, sent = !!(V && V.F) // sent: a page for someone outside, with the dates already worked out
         const VIEWS = sent ? { timeline: 'Timeline' } : { today: 'Today', timeline: 'Timeline', board: 'Board', people: 'People' }
-        let events = [], pending = [], S = H.replay([]), F = new Map(), today = 0, db = null, sample = null, ready = false
+        const events = []
+        let pending = [], S = H.replay([]), F = new Map(), today = 0, db = null, sample = null, ready = false
         let view = sent ? 'timeline' : 'today', only = null, open = null, showDone = false, dragging = false, stale = false, talk = null
         const keep = { get: (k) => { try { return localStorage.getItem('tarry-' + k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem('tarry-' + k, v) } catch {} } }
         let me = keep.get('me') || ''
@@ -227,30 +228,83 @@
           F = sent ? new Map(V.F) : H.forecast(S, today)
           if (only && (!S.get(only) || S.get(only).f.deleted)) only = null
         }
-        function toast(text, act, fn) {
+        function toast(text, act, fn, stay) {
           const t = $('toast')
           fill(t, el('span', {}, text), act ? el('button', { onclick: () => { t.hidden = true; fn() } }, act) : '')
           t.hidden = false
           clearTimeout(toast.t)
-          toast.t = setTimeout(() => (t.hidden = true), 8000)
+          if (stay) t.firstChild.after(el('button', { onclick: () => (t.hidden = true) }, 'Dismiss'))
+          else toast.t = setTimeout(() => (t.hidden = true), 8000)
         }
 
         /* ---- saving ---- */
+        const nap = (ms) => new Promise((r) => setTimeout(r, ms)), BUSY = /unavailable|resource_exhausted|rate|timeout|network|offline/i
+        const why = (e) => String((e && (e.code || e.message)) || e || '')
+        /* The database asks for another try when it is busy; anything else is an answer. */
+        async function send(fn) {
+          for (let n = 0; ; n++) {
+            try { return await fn() } catch (e) {
+              if (n === 2 || !BUSY.test(why(e))) throw e
+              await nap((n + 1) * 700 + Math.random() * 900)
+            }
+          }
+        }
         async function store(c, said) {
           pending.push(c.events)
           rebuild()
           draw()
           try {
-            await db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) })
-            if (!events.some((e) => e.tx === c.tx)) events = events.concat(c.events)
+            await send(() => db.doc('log/' + c.tx).set({ t: c.events[0].t, w: c.events[0].w, j: JSON.stringify(c.events) }))
+            learn(c.events)
             pending = pending.filter((p) => p !== c.events)
             if (said) toast(said, 'Undo', () => { const u = H.undo(events, c.tx, writer()); if (u.events.length) store(u, 'Put back') })
+            tidy()
           } catch (e) {
             pending = pending.filter((p) => p !== c.events)
             rebuild()
             draw()
-            toast(/permission|denied|forbidden/i.test((e && (e.code + ' ' + e.message)) || '') ? 'Not saved: you can look at this plan but not change it.' : 'Not saved. Check your connection and try again.')
+            const x = why(e), again = () => { const t = H.stamp([...events, ...pending.flat()]); store({ tx: c.tx, events: c.events.map((v) => ({ ...v, t })) }, said) } // what was typed isn't lost
+            if (/permission|denied|forbidden|invalid_argument/i.test(x)) toast('Not saved: you can look at this plan but not change it. Its owner can make you a Contributor.', null, null, true)
+            else if (/quota/i.test(x)) toast('Not saved: this page has no room left. Ask Claude to tidy the plan, then try again.', 'Try again', again, true)
+            else toast('Not saved. Check your connection.', 'Try again', again, true)
           }
+        }
+
+        /* Entries never change once written, so what has been seen stays, whatever order the collections arrive in. */
+        const known = new Set(), loose = new Map() // loose: changes that still have a document each
+        let packs = 0, tidying = false
+        function learn(es) {
+          let n = 0
+          for (const e of es) {
+            const k = H.sound(e) && e.tx + ' ' + e.n
+            if (!k || known.has(k)) continue
+            known.add(k)
+            events.push(e)
+            n++
+          }
+          return n
+        }
+        const room = (v) => new TextEncoder().encode(JSON.stringify(JSON.stringify(v))).length
+        /* A plan in daily use would fill the database with small documents. Older changes are packed together: written first, and only then taken out one by one.
+           Two pages doing it at once write two packs with names of their own, and the same change twice counts once. */
+        async function tidy() {
+          if (tidying || loose.size <= 300) return
+          tidying = true
+          try {
+            await nap(2000 + Math.random() * 20000)
+            const old = [...loose].sort((a, b) => (a[1][0].t < b[1][0].t ? -1 : 1)).slice(0, -50)
+            if (old.length < 200) return
+            const parts = [[]]
+            let size = 0
+            for (const e of old.flatMap((x) => x[1])) {
+              const n = room(e)
+              if (size && size + n > 220000) { parts.push([]); size = 0 }
+              parts[parts.length - 1].push(e)
+              size += n
+            }
+            for (const es of parts) await send(() => db.doc('base/b' + String(++packs).padStart(5, '0') + '-' + Math.random().toString(36).slice(2, 10)).set({ j: JSON.stringify(es) }))
+            for (const [i] of old) { await send(() => db.doc('log/' + i).delete()); loose.delete(i) }
+          } catch {} finally { tidying = false } // left half done, nothing is lost and the next save tries again
         }
         function moves(S1, F1) {
           const r = H.ripple(S, F, S1, F1), out = []
@@ -328,7 +382,7 @@
           const ps = H.live(S, 'project').filter((p) => (p.f.status || 'active') !== 'done')
           return el('div', { class: 'projects' }, ps.length > 1 ? el('button', { 'aria-pressed': String(!only), onclick: () => { only = null; draw() } }, 'All projects', el('span', {}, many(H.live(S, 'task').filter((t) => st(t) !== 'done').length, 'open task'))) : '',
             ps.map((p) => {
-              const [end] = H.projectEnd(S, F, p.id), due = H.num(p.f.due), ts = H.live(S, 'task').filter((t) => t.f.project === p.id), late = end !== null && due !== null && end > due
+              const [end] = H.projectEnd(S, F, p.id), due = H.num(p.f.due), ts = H.tasksOf(S, p.id), late = end !== null && due !== null && end > due
               return el('button', { 'aria-pressed': String(only === p.id), onclick: () => { only = only === p.id ? null : p.id; draw() } }, label(p),
                 el('span', { class: late ? 'late' : null }, (p.f.status === 'paused' ? 'Paused. ' : '') + ts.filter((t) => st(t) === 'done').length + ' of ' + ts.length + ' done' + (end !== null ? ', lands ' + nice(end) : '')))
             }), canEdit() ? el('button', { class: 'add', onclick: addTask }, 'Add a task') : '')
@@ -470,7 +524,7 @@
               }
               steps = dd ? [{ do: 'set', ref: t.id, set }] : []
               let G = F, S1 = S
-              if (dd) { S1 = new Map(S); S1.set(t.id, { ...t, f: { ...t.f, ...set, ...(set.left ? { left_at: H.iso(today) } : {}) } }); G = H.forecast(S1, today) }
+              if (dd) { S1 = new H.State(S); S1.set(t.id, { ...t, f: { ...t.f, ...set, ...(set.left ? { left_at: H.iso(today) } : {}) } }); G = H.forecast(S1, today) }
               place(G, true)
               const m = moves(S1, G), others = m.moved.filter((q) => q.id !== t.id), g = G.get(t.id)
               fill($('read'), el('p', {}, m.lines[0] || label(t) + ': ' + (g.s === g.f ? nice(g.f) : nice(g.s) + ' to ' + nice(g.f))), el('p', {}, others.length ? 'Moves ' + many(others.length, 'other task') + ': ' + others.slice(0, 4).map((q) => label(S.get(q.id))).join(', ') + (others.length > 4 ? ' and more' : '') : !size && dd < 0 && g.s === r.s && g.f === r.f ? 'It can\'t start sooner: it waits for something else' : 'Nothing else moves'))
@@ -524,7 +578,7 @@
           const link = (j) => el('button', { onclick: () => sheet(j, true) }, label(S.get(j)))
           const ok = (j) => S.get(j) && !S.get(j).f.deleted && S.get(j).k === 'task'
           const chain = r.dated && st(t) !== 'done' ? H.chain(F, i).filter((j) => j !== i) : []
-          const holds = H.live(S, 'task').filter((x) => (x.f.after || []).includes(i)), parts = H.live(S, 'task').filter((x) => x.f.parent === i), notes = H.live(S, 'note').filter((n) => n.f.on === i).reverse()
+          const holds = H.live(S, 'task').filter((x) => (x.f.after || []).includes(i)), parts = H.partsOf(S, i), notes = H.live(S, 'note').filter((n) => n.f.on === i).reverse()
           const add = el('select', { onchange: (e) => { const v = e.target.value; e.target.blur(); if (v) set('after', [...(f.after || []).filter(ok), v]) } }, el('option', { value: '' }, 'Add something it waits for'), H.live(S, 'task').filter((x) => x.id !== i && st(x) !== 'done' && !(f.after || []).includes(x.id)).sort((p, q) => (q.f.project === f.project) - (p.f.project === f.project) || p.pos - q.pos).slice(0, 400).map((x) => el('option', { value: x.id }, label(x) + (proj(x) && x.f.project !== f.project ? ' (' + label(proj(x)) + ')' : ''))))
           const title = el('textarea', { class: 't', rows: 1, disabled: !ed, 'aria-label': 'Title', onchange: (e) => { const v = e.target.value.trim(); e.target.blur(); if (v) set('title', v); else e.target.value = label(t) } })
           title.value = label(t)
@@ -610,25 +664,43 @@ Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only
 
         const fail = (h, s) => { if (ready) return; $('head').textContent = h; $('sub').textContent = s; $('main').replaceChildren() }
         async function start() {
-          if (V) { events = V.events; ready = true; rebuild(); draw(); return }
+          if (V) { learn(V.events); ready = true; rebuild(); draw(); return }
           today = localDay()
           const C = window.claude, slow = setTimeout(() => fail('The plan hasn\'t arrived', 'Check your connection, or sign in to Claude, and open the page again.'), 12000)
           db = C && C.use ? await C.use('db') : null
           if (!db) { clearTimeout(slow); fail('This plan opens in Claude', 'Sign in to Claude to see it. If it was shared with you, ask its owner to make you a Contributor.'); return }
           C.use('sample').then((s) => { sample = s })
-          const got = { log: null, base: null }
+          const got = { log: false, base: false }
           const take = (name) => (snap) => {
-            got[name] = snap.docs.flatMap((d) => { try { const x = JSON.parse(d.data().j); return Array.isArray(x) ? x : [] } catch { return [] } })
-            if (!got.log || !got.base) return
+            let fresh = 0
+            if (name === 'log') for (const i of [...loose.keys()]) if (!snap.metadata || !snap.metadata.fromCache) loose.delete(i)
+            for (const d of snap.docs) {
+              let es
+              try { es = JSON.parse(d.data().j) } catch { continue }
+              if (!Array.isArray(es)) continue
+              es = es.filter(H.sound)
+              if (!es.length) continue
+              if (name === 'log') loose.set(d.id, es)
+              else packs = Math.max(packs, parseInt(d.id.slice(1), 10) || 0)
+              fresh += learn(es)
+            }
+            const first = !got[name] && !(snap.metadata && snap.metadata.fromCache)
+            if (first) got[name] = true // what the browser kept from last time can be old, or empty
+            if (!ready && !(got.log && got.base)) return
             clearTimeout(slow)
+            if (ready && !fresh && !pending.length) return
             ready = true
-            events = [...got.base, ...got.log]
-            const have = new Set(events.map((e) => e && e.tx))
+            const have = new Set(events.map((e) => e.tx))
             pending = pending.filter((p) => !have.has(p[0].tx))
             rebuild()
             draw()
           }
-          const bad = () => { clearTimeout(slow); fail('You can\'t open this plan yet', 'Ask its owner to share it with you as a Contributor.') }
+          const bad = (e) => {
+            clearTimeout(slow)
+            if (ready) toast('This page has stopped getting changes, so it may be out of date. Open it again.', null, null, true)
+            else if (BUSY.test(why(e))) fail('The plan hasn\'t arrived', 'Claude is busy. Open the page again in a minute.')
+            else fail('You can\'t open this plan yet', 'Ask its owner to share it with you as a Contributor.')
+          }
           db.collection('log').onSnapshot(take('log'), bad)
           db.collection('base').onSnapshot(take('base'), bad)
         }

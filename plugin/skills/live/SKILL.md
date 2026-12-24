@@ -23,7 +23,7 @@ The page is a private Claude artifact with its own database, holding the same lo
 
 ## Every time: down, work, up
 
-**Down.** List both collections, `log` and `base`, all pages, saved to files and not shown. Then `T cloud in <files> --slug <artifact id>`. It makes the folder if there isn't one and prints what people changed on the page since last time.
+**Down.** List both collections, `log` first and then `base`, all pages, saved to files and not shown. The page packs older changes from `log` into `base` by itself, so in the other order you could miss some. Then `T cloud in <files> --slug <artifact id>`. It makes the folder if there isn't one and prints what people changed on the page since last time.
 
 **Work** as in `${CLAUDE_PLUGIN_ROOT}/skills/plan/SKILL.md`.
 
@@ -41,4 +41,4 @@ The owner shares it from the page itself. Teammates need to be a **Contributor**
 
 ## What the page can't do
 
-Reports, imports, copies of projects, and time away run here, not on the page (time away works if they type it in the box). It sends no notifications. If a new version of this plugin changes the page, publish the three files again to the same artifact; the plan stays.
+Reports, imports, copies of projects, and time away run here, not on the page (time away works if they type it in the box). It sends no notifications. A change that can't be saved is taken back and offered again with "Try again". If a new version of this plugin changes the page, publish the three files again to the same artifact; the plan stays.

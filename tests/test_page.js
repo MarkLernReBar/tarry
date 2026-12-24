@@ -80,6 +80,27 @@ const id = (n) => seed.find((e) => (e.f.title || e.f.name || '').startsWith(n)).
   assert.equal((await state(ben)).get(id('Copy')).f.days, 4)
   await ben.locator('#sheet [aria-label="Stop waiting for Photos"]').click(); await ben.waitForTimeout(80); await meet(); await alike()
   assert.doesNotMatch(await ana.textContent('#sub'), /wait for each other/)
+  // Claude is busy twice, then not: saved without a word. Down for longer: nothing typed is lost
+  p = await open(fake(seed), '#today')
+  await p.evaluate(() => fake.fail('unavailable', 2)); await p.locator('.tick').first().click(); await p.waitForTimeout(4200)
+  assert.equal((await state(p)).get(id('Copy')).f.status, 'done')
+  await sheet(p, 'Build'); await p.evaluate(() => fake.fail('quota_exceeded')); await p.fill('#sheet [aria-label="Write a note"]', 'The tiles are late'); await p.locator('#sheet .x').focus(); await p.waitForTimeout(100)
+  assert.match(await p.textContent('#toast'), /no room left/)
+  await p.evaluate(() => fake.fail(false)); await p.locator('#toast button', { hasText: 'Try again' }).click(); await p.waitForTimeout(100)
+  assert.equal(H.live(await state(p), 'note')[0].f.text, 'The tiles are late')
+  assert.match(await p.textContent('#sheet'), /The tiles are late/)
+  // the updates stop: the page says so and keeps what it has
+  await p.evaluate(() => fake.lose('revoked')); assert.match(await p.textContent('#toast'), /may be out of date/); assert.equal(await p.locator('.lane', { hasText: 'Build' }).count(), 1)
+  // an old empty copy from the browser is not an empty plan
+  p = await open('window.EMPTY_CACHE = 900;' + fake(seed), '#today'); assert.doesNotMatch(await p.textContent('main'), /Nothing is planned/); await p.waitForTimeout(900); assert.match(await p.textContent('main'), /Copy/)
+  // hundreds of changes: the page packs the old ones, and nothing is lost while two pages do it
+  const many = [...seed]
+  for (let n = 0; n < 360; n++) many.push({ t: new Date(Date.UTC(2027, 0, 2, 0, n)).toISOString().slice(0, 23) + '000Z', w: 'me', tx: 'old' + n, n: 0, k: 'note', id: 'n_' + n, f: { on: id('Copy'), text: 'Said "' + n + '"' } })
+  p = await open('Math.random = () => 0.0001;' + fake(many), '#today')
+  await p.locator('.tick').first().click(); await p.waitForTimeout(4500)
+  const left = await p.evaluate(() => [fake.logs.size, fake.base.size]), after = await state(p)
+  assert.ok(left[0] <= 60 && left[1] >= 1, String(left)); assert.equal(H.live(after, 'note').length, 360); assert.equal(after.get(id('Copy')).f.status, 'done')
+  assert.match(await p.textContent('main'), /Build/)
   // empty, and outside Claude
   p = await open(fake([])); assert.match(await p.textContent('main'), /Nothing is planned yet/)
   await p.click('main .link'); await p.keyboard.type('Order the tiles'); await p.keyboard.press('Tab'); await p.waitForTimeout(100)

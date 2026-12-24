@@ -54,7 +54,7 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |
 | Something with no field here | `x:Budget=1200` |
 
-Part of a bigger task: `parent`. A part can't start before what its parent waits for. A new owner is added as a person by name.
+Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for. A new owner is added as a person by name.
 
 **Do it, then say it.** A stated fact is written without asking. Undo is cheap. Ask first only when you can't tell which task they mean, when the promise itself might be changing, or when more than ten things would be deleted or changed.
 
@@ -82,7 +82,7 @@ If a promise breaks, offer the way back, tested and not guessed. Run `why <proje
 | Search | `find <words>` |
 | What would make the forecast wrong | `check` |
 
-`--json` works on all of these when you need to count. Answer in their words with names, not ids.
+`--json` works on all of these, and on `report` and `recent`, when you need to count. Answer in their words with names, not ids.
 
 ## When the script stops you
 

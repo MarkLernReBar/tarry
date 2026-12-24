@@ -23,7 +23,7 @@ In most project tools a due date is something a person types and then forgets to
 - **Counts other people's time properly.** A printer's three weeks pass whether or not your team is in. Someone leaving shows up as the work that has nobody.
 - **Writes the status report from the record.** Where the forecast stood last week, where it is now, what got done, which promise was quietly moved. Nobody fills anything in. A page for the client leaves out your people, notes and sizes.
 - **One live page for the team.** Today's list, a timeline you drag, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
-- **Moves in.** Asana, monday.com, Trello or any spreadsheet. And out again, as an Excel file, CSV or plain text.
+- **Moves in.** Asana, monday.com, Trello, Jira, ClickUp, Notion, Smartsheet, Microsoft Planner and Project, or any spreadsheet. And out again, as an Excel file, CSV or plain text.
 
 ## Install
 
@@ -49,7 +49,7 @@ It needs Python 3.8 or later and nothing else. Then say **"plan this project"** 
 
 It works on made-up projects, by the author's tests and by a Claude that had never seen it. Nobody has run a real one on it yet. In particular, these are not proven:
 
-- **A file exported from a real Asana, monday.com or Trello account.** The import follows the layouts those tools are known to write. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
+- **A file exported from a real account.** The import follows the headers those tools write, tested with made-up rows. Rehearse first (Claude does), keep your export, and run both side by side for a week before you cancel anything.
 - **Two people on the live page from two accounts.** Tested with two copies of the page passing each other's changes.
 - **The box on the page** where you say what changed, with Claude answering for real, and a status note running on a schedule by itself.
 - **Windows.**

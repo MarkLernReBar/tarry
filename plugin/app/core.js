@@ -51,25 +51,55 @@
   const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
   const order = (a, b) => cmp(a.t, b.t) || cmp(a.tx, b.tx) || a.n - b.n
 
+  /* Everything there is, by id. Remembers what was worked out from it until something changes, so that big plans stay quick. */
+  class State extends Map {
+    constructor(xs) {
+      super()
+      this.memo = new Map()
+      for (const [i, x] of xs || []) super.set(i, x)
+    }
+    set(i, x) {
+      if (this.memo) this.memo.clear()
+      return super.set(i, x)
+    }
+    once(key, make) {
+      if (!this.memo.has(key)) this.memo.set(key, make())
+      return this.memo.get(key)
+    }
+  }
+  function apply(x, e) {
+    if (x.k !== e.k) return
+    x.u = e.t
+    for (const f of Object.keys(e.f)) {
+      if (e.f[f] === null) delete x.f[f]
+      else if (clean(e.k, f, e.f[f])) x.f[f] = e.f[f]
+    }
+  }
+  const birth = (e, pos) => ({ id: e.id, k: e.k, f: {}, t: e.t, u: e.t, by: e.w, pos })
+
   /* events in, {id: thing} out */
   function replay(events) {
-    const seen = new Set(), S = new Map()
+    const seen = new Set(), S = new State()
     for (const e of events.filter(sound).sort(order)) {
       const key = e.tx + ' ' + e.n
       if (seen.has(key)) continue
       seen.add(key)
       let x = S.get(e.id)
-      if (!x) S.set(e.id, (x = { id: e.id, k: e.k, f: {}, t: e.t, u: e.t, by: e.w, pos: S.size }))
-      if (x.k !== e.k) continue
-      x.u = e.t
-      for (const f of Object.keys(e.f)) {
-        if (e.f[f] === null) delete x.f[f]
-        else if (clean(e.k, f, e.f[f])) x.f[f] = e.f[f]
-      }
+      if (!x) S.set(e.id, (x = birth(e, S.size)))
+      apply(x, e)
     }
     return S
   }
-  const live = (S, kind) => [...S.values()].filter((x) => x.k === kind && !x.f.deleted)
+  const live = (S, kind) => S.once(kind, () => [...S.values()].filter((x) => x.k === kind && !x.f.deleted))
+  /* What is live of a kind, by one of its fields: the tasks of each project, the notes on each thing. */
+  const grouped = (S, kind, field) =>
+    S.once(kind + ' ' + field, () => {
+      const out = new Map()
+      for (const x of live(S, kind)) out.has(x.f[field]) ? out.get(x.f[field]).push(x) : out.set(x.f[field], [x])
+      return out
+    })
+  const tasksOf = (S, pid) => grouped(S, 'task', 'project').get(pid) || []
+  const partsOf = (S, tid) => (grouped(S, 'task', 'parent').get(tid) || []).filter((t) => t.id !== tid)
   const label = (x) => x.f[NAME[x.k]] || '(untitled)'
   const st = (t) => t.f.status || 'todo'
 
@@ -98,7 +128,8 @@
     return { free, step, span, count }
   }
 
-  function forecast(S, today) {
+  const forecast = (S, today) => S.once('forecast ' + today, () => both(S, today))
+  function both(S, today) {
     const F = pass(S, today, false), soon = pass(S, today, true)
     for (const [i, r] of F) {
       r.soon = soon.get(i).f
@@ -110,11 +141,12 @@
     const kids = new Map()
     for (const t of T.values()) {
       const p = t.f.parent
-      if (T.has(p) && p !== t.id) kids.set(p, [...(kids.get(p) || []), t.id])
+      if (T.has(p) && p !== t.id) kids.has(p) ? kids.get(p).push(t.id) : kids.set(p, [t.id])
     }
     return kids
   }
-  function waits(S) {
+  const waits = (S) => S.once('waits', () => waited(S))
+  function waited(S) {
     const T = new Map(live(S, 'task').map((t) => [t.id, t])), after = new Map()
     for (const i of T.keys()) {
       const xs = [], seen = new Set()
@@ -129,22 +161,26 @@
   function pass(S, today, asap) {
     const cal = calendar(S), { T, after, kids } = waits(S), out = new Map(), busy = new Set()
     const needs = (i) => [...after.get(i), ...(kids.get(i) || [])]
-    const max = (xs) => xs.reduce((a, b) => (b > a ? b : a))
+    const size = new Map(), did = new Map() // days of work in each task with its parts, and how many of them are behind us
+    const sum = (ks, of) => ks.reduce((a, k) => a + of(k), 0)
     function work(i) {
       const t = T.get(i).f, who = t.owner, state = t.status || 'todo', due = num(t.due), start = num(t.start)
-      const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), ks = mine.some((k) => st(T.get(k)) !== 'done') ? mine.map((k) => out.get(k)) : []
-      const r = { s: null, f: null, why: 'today', by: null, est: own(t, 'days') || own(t, 'left') || own(t, 'lead'), dated: true }
+      const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), opened = mine.filter((k) => st(T.get(k)) !== 'done')
+      const last = opened.length ? opened.reduce((a, b) => (out.get(b).f > out.get(a).f ? b : a)) : null
+      const inside = sum(mine, (k) => size.get(k)), behind = sum(mine, (k) => did.get(k)), sized = own(t, 'days') || own(t, 'left') || own(t, 'lead')
+      const first = () => opened.reduce((a, k) => Math.min(a, out.get(k).s), Infinity)
+      const r = { s: null, f: null, why: 'today', by: null, est: sized || last !== null, dated: true }
       if (state === 'done') {
         const f = num(t.done_at) === null ? today : num(t.done_at)
         Object.assign(r, { s: Math.min(num(t.begun) === null ? f : num(t.begun), f), f, why: 'done', eff: 0 })
-      } else if (ks.length && !own(t, 'days') && !own(t, 'lead')) {
-        const last = mine.reduce((a, b) => (out.get(b).f > out.get(a).f ? b : a))
-        Object.assign(r, { s: ks.map((k) => k.s).reduce((a, b) => Math.min(a, b)), f: Math.max(max(ks.map((k) => k.f)), today, ...after.get(i).filter((d) => out.has(d) && st(T.get(d)) !== 'done').map((d) => out.get(d).f)), why: 'dep', by: last, eff: 0 })
+      } else if (last !== null && !sized) { // a heading for its parts
+        Object.assign(r, { s: first(), f: after.get(i).filter((d) => out.has(d) && st(T.get(d)) !== 'done').reduce((a, d) => Math.max(a, out.get(d).f), Math.max(out.get(last).f, today)), why: 'dep', by: last, eff: 0 })
       } else {
         let n = t.days
         if (n === undefined) n = start !== null && due !== null && start <= due ? Math.max(1, cal.count(start, due, who)) : 1
         const lead = t.lead ? Math.max(1, Math.ceil(t.lead)) : 0 // time that passes by the calendar, whoever is there
         if (state !== 'doing' && own(t, 'left')) n = t.left
+        else if (state !== 'doing' && n && behind) n = Math.round(Math.max(0, n - behind) * 1e6) / 1e6
         if (state === 'doing') {
           let s = num(t.begun), f
           if (s === null || s > today) s = today
@@ -169,7 +205,7 @@
           if (start !== null && start > s) { s = start; r.why = 'start' }
           const until = state === 'waiting' ? num(t.until) : null
           if (until !== null && until > s) { s = until; r.why = 'until' }
-          for (const d of [...after.get(i), ...mine])
+          for (const d of after.get(i))
             if (out.has(d) && st(T.get(d)) !== 'done' && out.get(d).f + gap > s) { s = out.get(d).f + gap; r.why = 'dep'; r.by = d }
           if (due !== null && start === null && !asap) {
             const b = lead ? due - lead + 1 : n ? cal.span(due, Math.ceil(n), who, -1) : due
@@ -178,7 +214,14 @@
           if (lead) { s = cal.step(s); f = s + lead - 1 } else if (n) { s = cal.step(s, who); f = cal.span(s, Math.ceil(n), who) } else f = s
           Object.assign(r, { s, f, eff: lead ? 0 : own(t, 'left') ? t.left : own(t, 'days') ? t.days : 1 })
         }
+        if (last !== null) { // its size is for the whole of it, parts and all: it ends when that is up and every part is done
+          r.s = Math.min(r.s, first())
+          if (out.get(last).f > r.f) Object.assign(r, { f: out.get(last).f, why: 'dep', by: last })
+        }
+        if (mine.length) r.eff = Math.max(0, r.eff - (own(t, 'left') ? sum(mine, (k) => size.get(k) - did.get(k)) : inside)) // the parts are counted by themselves, for whoever does them
       }
+      size.set(i, t.lead ? 0 : own(t, 'days') ? Math.max(t.days, inside) : mine.length ? inside : 1)
+      did.set(i, state === 'done' ? size.get(i) : mine.length ? Math.min(size.get(i), behind) : state === 'doing' ? Math.max(0, size.get(i) - cal.count(Math.max(r.s, today), r.f, who)) : 0)
       r.dated = state === 'done' || due !== null || start !== null || r.est || r.why !== 'today' || needs(i).length > 0
       r.late = due !== null && r.f > due
       out.set(i, r)
@@ -199,7 +242,7 @@
     return out
   }
 
-  const openIn = (S, F, pid) => live(S, 'task').filter((t) => t.f.project === pid && st(t) !== 'done' && F.get(t.id).dated)
+  const openIn = (S, F, pid) => tasksOf(S, pid).filter((t) => st(t) !== 'done' && F.get(t.id).dated)
   function projectEnd(S, F, pid) {
     let best = null
     for (const t of openIn(S, F, pid)) if (!best || F.get(t.id).f > F.get(best).f || (F.get(t.id).f === F.get(best).f && (F.get(t.id).late || !F.get(best).late))) best = t.id
@@ -209,7 +252,7 @@
     const due = num(p.f.due), xs = openIn(S, F, p.id)
     if (due === null || !xs.length) return null
     const end = xs.reduce((m, t) => Math.max(m, F.get(t.id).soon), -Infinity)
-    return end > due ? due - end : calendar(S).count(end + 1, due)
+    return end > due ? due - end : S.once('calendar', () => calendar(S)).count(end + 1, due)
   }
   function chain(F, id) {
     const path = [], by = id && F.get(id).why === 'due' ? 'by_soon' : 'by'
@@ -251,14 +294,14 @@
     }
     return out
   }
-  function downstream(S) {
+  function downstream(S, ids) {
     const { after } = waits(S), T = new Map(live(S, 'task').filter((t) => st(t) !== 'done').map((t) => [t.id, t])), back = new Map(), out = new Map()
-    const add = (a, b) => back.set(a, [...(back.get(a) || []), b])
+    const add = (a, b) => (back.has(a) ? back.get(a).push(b) : back.set(a, [b]))
     for (const [i, t] of T) {
       for (const d of after.get(i)) add(d, i)
       if (T.has(t.f.parent)) add(i, t.f.parent)
     }
-    for (const i of T.keys()) {
+    for (const i of ids) {
       const seen = new Set(), todo = [i]
       while (todo.length) for (const d of back.get(todo.pop()) || []) if (!seen.has(d) && d !== i) { seen.add(d); todo.push(d) }
       out.set(i, seen.size)
@@ -266,15 +309,18 @@
     return out
   }
   function brief(S, F, today, me) {
-    const down = downstream(S), { after } = waits(S), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || t.f.owner === me)
+    const { after } = waits(S), T = live(S, 'task').filter((t) => st(t) !== 'done' && !paused(S, t)), mine = T.filter((t) => !me || t.f.owner === me)
     const heads = new Set(T.map((t) => t.f.parent))
     const ready = (t) => (st(t) === 'todo' || st(t) === 'doing') && after.get(t.id).every((i) => st(S.get(i)) === 'done') && !heads.has(t.id)
     const f = (t) => F.get(t.id), key = (t) => [f(t).late ? 0 : 1, t.f.prio === 'high' ? 0 : 1, f(t).f - 2 * down.get(t.id), t.pos]
     const by = (k) => (a, b) => { const x = k(a), y = k(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0 }
-    const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || f(t).late || st(t) === 'doing')).sort(by(key)), ids = new Set(now.map((t) => t.id))
+    const now = mine.filter((t) => ready(t) && f(t).dated && (f(t).s <= today || f(t).late || st(t) === 'doing')), waiting = mine.filter((t) => st(t) === 'waiting')
+    const down = downstream(S, [...now, ...waiting].map((t) => t.id))
+    now.sort(by(key))
+    const ids = new Set(now.map((t) => t.id))
     const rest = mine.filter((t) => !ids.has(t.id) && st(t) !== 'waiting')
     return {
-      now, down, waiting: mine.filter((t) => st(t) === 'waiting'), late: rest.filter((t) => f(t).late),
+      now, down, waiting, late: rest.filter((t) => f(t).late),
       soon: rest.filter((t) => !f(t).late && f(t).dated && f(t).s <= today + 7).sort(by((t) => [f(t).s, t.pos])),
       quiet: mine.filter((t) => st(t) === 'doing' && num(t.u.slice(0, 10)) <= today - 7), loose: mine.filter((t) => !f(t).dated), nobody: me ? [] : T.filter((t) => !person(S, t.f.owner) && t.f.days !== 0)
     }
@@ -291,15 +337,20 @@
     }
     const free = [...need.keys()].filter((i) => !need.get(i))
     for (const d of free) for (const i of back.get(d) || []) { need.set(i, need.get(i) - 1); if (!need.get(i)) free.push(i) }
-    return free.length === need.size ? [] : [...need.keys()].filter((i) => need.get(i) && loop(S, i))
+    return free.length === need.size ? [] : [...need.keys()].filter((i) => need.get(i)).slice(0, 200).filter((i) => loop(S, i))
   }
   function loop(S, start) {
-    const { T, after, kids } = waits(S), seen = new Set(), todo = [start]
-    if (!T.has(start)) return false
-    if ((T.get(start).f.after || []).includes(start) || T.get(start).f.parent === start) return true
+    const at = (i) => { const x = S.get(i); return x && x.k === 'task' && !x.f.deleted ? x : null }, seen = new Set(), todo = [start]
+    if (!at(start)) return false
+    if ((at(start).f.after || []).includes(start) || at(start).f.parent === start) return true
     while (todo.length) {
       const i = todo.pop()
-      for (const d of [...after.get(i), ...(kids.get(i) || [])]) {
+      const need = partsOf(S, i).map((k) => k.id), up = new Set()
+      for (let j = i; at(j) && !up.has(j); j = at(j).f.parent) { // its own links, and those of anything it is part of
+        up.add(j)
+        for (const d of at(j).f.after || []) if (d !== i && at(d)) need.push(d)
+      }
+      for (const d of need) {
         if (d === start) return true
         if (!seen.has(d)) { seen.add(d); todo.push(d) }
       }
@@ -339,7 +390,10 @@
       const e = { t, w: who, tx, n: made.length, k, id, f }
       if (src) e.src = src
       made.push(e)
-      S = replay([...events, ...made])
+      if (S === S0) S = new State(S0)
+      const old = S.get(id), x = old ? { ...old, f: { ...old.f } } : birth(e, S.size)
+      apply(x, e)
+      S.set(id, x)
     }
     const at = (r) => {
       const x = S.get(own(alias, r) ? alias[r] : r)
@@ -367,6 +421,8 @@
           if (f.status === 'doing' && !old.begun && !own(f, 'begun')) f.begun = iso(today)
           if (old.status === 'waiting') for (const n of ['waiting_on', 'until']) if (!own(f, n)) f[n] = null
         }
+        else if (f.done_at) throw new Stop('done_at goes with status done')
+        if (f.done_at && num(f.done_at) > today) throw new Stop(f.done_at + ' hasn\'t happened yet, so it can\'t have been finished then')
         if (f.start && f.due && f.start > f.due) throw new Stop('That starts after it is due')
       }
       for (const n of Object.keys(f)) if (JSON.stringify(f[n]) === JSON.stringify(own(old, n) ? old[n] : null)) delete f[n]
@@ -388,7 +444,7 @@
       } else if (op.do === 'delete') {
         const x = at(op.ref)
         put(x.k, x.id, { deleted: true })
-        if (x.k === 'project') for (const y of live(S, 'task')) if (y.f.project === x.id) put('task', y.id, { deleted: true })
+        if (x.k === 'project') for (const y of tasksOf(S, x.id)) put('task', y.id, { deleted: true })
       } else if (op.do === 'set' || op.do === 'done') {
         const x = at(op.ref), was = st(x), f = fields(x.k, op.do === 'done' ? { ...op.set, status: 'done' } : op.set, x.f)
         id = x.id
@@ -397,8 +453,10 @@
         const y = S.get(id)
         if (x.k === 'task' && f.status === 'done' && was !== 'done' && y.f.every) {
           const [base, n] = id.split('~'), i = base + '~' + (parseInt(n || '1', 10) + 1)
-          if (!S.has(i)) {
+          const old = S.get(i)
+          if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
+            if (old) for (const n of Object.keys(old.f)) g[n] = null
             for (const n of ['title', 'project', 'section', 'owner', 'days', 'lead', 'every', 'notes', 'prio', 'parent']) if (own(y.f, n)) g[n] = y.f[n]
             put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today)) })
           }
@@ -409,18 +467,19 @@
     return { tx, events: made, S }
   }
   function undo(events, tx, who) {
-    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(events.filter((e) => e.tx !== tx)), made = [], t = stamp(events), nx = newId('tx')
-    for (const id of new Set(es.map((e) => e.id))) {
+    const S = replay(events), es = events.filter((e) => e.tx === tx), before = replay(events.filter((e) => e.tx !== tx)), made = [], touched = new Map(), t = stamp(events), nx = newId('tx')
+    for (const e of es) touched.has(e.id) ? Object.assign(touched.get(e.id), e.f) : touched.set(e.id, { ...e.f })
+    for (const [id, fs] of touched) {
       const x = S.get(id), b = before.get(id), f = {}
       if (!x) continue
       if (!b) { if (!x.f.deleted) f.deleted = true } else
-        for (const e of es) if (e.id === id) for (const n of Object.keys(e.f)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
+        for (const n of Object.keys(fs)) if (JSON.stringify(b.f[n]) !== JSON.stringify(x.f[n])) f[n] = own(b.f, n) ? b.f[n] : null
       if (Object.keys(f).length) made.push({ t, w: who, tx: nx, n: made.length, k: x.k, id, f, src: 'undo ' + tx })
     }
     return { tx: nx, events: made }
   }
 
-  const api = { STATUS, FIELDS, Stop, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
+  const api = { stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, person, calendar, forecast, projectEnd, spare, chain, paused, ripple, loads, downstream, brief, loop, circle, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

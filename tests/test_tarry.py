@@ -327,11 +327,11 @@ class Moving(Base):
         self.assertNotIn("INTERNAL", self.ok("report", "Site", "--since", "-7d", "--no-notes"))
         p = os.path.join(self.tmp.name, "c.html")
         self.no("view", "--outside", "--out", p)
-        self.ok("set", "Copy", "x:Budget=900", "notes=private words")
+        self.ok("set", "Copy", "x:Budget=90412", "notes=private words")
         self.ok("view", "Site", "--outside", "--out", p)
         with open(p, encoding="utf-8") as f:
             sent = f.read().split("window.TARRY_VIEW=")[1].split("</script>")[0]
-        for x in ("Priya", "Tom", "INTERNAL", "private words", "900", "Fernhill", "priya@"):
+        for x in ("Priya", "Tom", "INTERNAL", "private words", "90412", "Fernhill", "priya@"):
             self.assertNotIn(x, sent)
         self.assertIn("Go live", sent)
 
@@ -422,6 +422,209 @@ class Moving(Base):
             self.assertEqual(self.ok("plan", d=d2), self.ok("plan"))
         finally:
             tarry_cloud.PACK_AT = old
+
+
+class Sturdy(Base):
+    """What a real year of use does to a plan: crashes, crowds, size, odd files."""
+
+    def test_the_film(self):
+        """The launch film's story, with the plan it shows."""
+        self.batch({"do": "project", "as": "p", "set": {"name": "Website", "due": "2027-01-29"}}, {"do": "task", "as": "a", "set": {"title": "Client review", "project": "$p", "days": 2, "start": "2027-01-13"}}, {"do": "task", "as": "b", "set": {"title": "Build", "project": "$p", "days": 8, "after": ["$a"]}},
+                   {"do": "task", "as": "c", "set": {"title": "Testing", "project": "$p", "days": 2, "after": ["$b"]}}, {"do": "task", "set": {"title": "Go live", "project": "$p", "days": 0, "due": "2027-01-29", "after": ["$c"]}})
+        out = self.ok("set", "Client review", "start=2027-01-19")
+        self.assertIn("5 days after the promised", out)
+        self.assertEqual([self.ends(x)["finishes"] for x in ("Build", "Testing", "Go live")], ["2027-02-01", "2027-02-03", "2027-02-03"])
+        self.assertIn("Go live: Wed Feb 3 -> Fri Jan 29", self.ok("set", "Build", "days=4", "--dry-run"))
+        why = self.ok("why", "Go live")
+        self.assertLess(why.index("Client review"), why.index("Build"))
+        self.assertIn("can't start before Tue Jan 19", why)
+
+    def test_parts_are_inside_their_task(self):
+        self.batch({"do": "project", "as": "p", "set": {"name": "Site"}}, {"do": "task", "as": "d", "set": {"title": "Design", "project": "$p", "owner": "Tom", "days": 5}},
+                   {"do": "task", "as": "h", "set": {"title": "Home", "parent": "$d", "owner": "Priya", "days": 3}}, {"do": "task", "set": {"title": "Inner", "parent": "$d", "owner": "Priya", "days": 2, "after": ["$h"]}})
+        self.assertEqual(self.ends("Design")["finishes"], "2027-01-08")
+        load = json.loads(self.ok("load", "--json"))
+        self.assertEqual([load["Priya Nair"][0]["work"], load["Tom Adeyemi"][0]["work"]], [5, 0])
+        self.ok("done", "Home", day="2027-01-06")
+        self.assertEqual(self.ends("Design", "2027-01-07")["finishes"], "2027-01-08")  # two of five days are left, not five
+        self.ok("set", "Inner", "days=6")
+        self.assertEqual(self.ends("Design", "2027-01-07")["finishes"], self.ends("Inner", "2027-01-07")["finishes"])
+        self.assertIn("Inner", self.ok("why", "Design", day="2027-01-07"))
+        self.assertNotIn("Design", self.ok("plan", day="2027-01-07").split("no size")[0].split("\n")[0])
+
+    def test_undone_and_done_again_comes_back(self):
+        self.ok("task", "Note", "every=weekly", "due=monday", "owner=Priya")
+        for _ in range(3):
+            self.assertIn("comes back", self.ok("done", "Note"))
+            self.assertIn("deleted task", self.ok("undo"))
+        self.ok("done", "Note")
+        self.assertEqual([t["due"] for t in json.loads(self.ok("plan", "--json"))["tasks"] if t["status"] == "todo"], ["2027-01-11"])
+
+    def test_empty_and_projectless(self):
+        self.assertIn("Nothing planned", self.ok("plan"))
+        self.ok("task", "Loose")
+        self.assertIn("No project\n  [ ] Loose", self.ok("plan"))
+        for c in ("today", "load", "check", "report", "recent", "export"):
+            self.ok(c)
+
+    def test_a_failed_save_leaves_the_log_whole(self):
+        self.site()
+        log = os.path.join(self.d, "log", "me.jsonl")
+        whole = lambda: contextlib.closing(open(log, "rb"))
+        with whole() as f:
+            before = f.read()
+        real = os.fsync
+        os.fsync = lambda f: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+        try:
+            self.assertIn("Nothing was saved", self.no("task", "Lost"))
+        finally:
+            os.fsync = real
+        with whole() as f:
+            self.assertEqual(f.read(), before)
+        with open(log, "ab") as f:  # the power went while a line was being written
+            f.write(b'{"t":"2027-01-04T0')
+        self.ok("task", "After the crash")
+        self.assertIn("After the crash", self.ok("find", "crash"))
+        self.assertIn("1 line in log/", self.ok("check"))
+
+    def test_a_crowd(self):
+        """Eight at once, same person, same file: every change is there."""
+        import subprocess
+        run = "import sys;sys.path.insert(0,%r);import tarry as T\nfor i in range(12): T.main(['task','--dir',%r,'Job %%s %%d'%%(sys.argv[1],i)])" % (os.path.join(ROOT, "scripts"), self.d)
+        ps = [subprocess.Popen([sys.executable, "-c", run, str(n)], stdout=subprocess.DEVNULL) for n in range(8)]
+        self.assertEqual([p.wait() for p in ps], [0] * 8)
+        self.assertEqual(len(json.loads(self.ok("plan", "--json"))["tasks"]), 96)
+        self.assertNotIn("could not be read", self.ok("check"))
+
+    def test_big(self):
+        """Five thousand linked tasks. Generous limits: this is here to catch work that grows with the square of the plan."""
+        import time
+        p = os.path.join(self.tmp.name, "big.csv")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("Task ID,Name,Assignee,Due Date,Projects,Blocked By (Dependencies),Days\n" + "".join("%d,Task %d,P %d,2027-0%d-10,Project %d,%s,%d\n" % (10 ** 15 + i, i, i % 30, i % 9 + 1, i // 50, "Task %d" % (i - 1) if i % 50 else "", i % 4) for i in range(5000)))
+        for c in (["import", p], ["today"], ["plan"], ["report"], ["load"], ["check"], ["set", "Task 70", "days=9"], ["undo"]):
+            t = time.time()
+            self.ok(*c)
+            self.assertLess(time.time() - t, 12, c[0])
+
+    def test_two_folders_tidy_one_page(self):
+        """Both pack the same recent changes at the same moment. Neither pack may land on the other."""
+        self.site()
+        docs = os.path.join(self.tmp.name, "docs.json")
+        self.ok("cloud", "out", "--slug", "s")
+
+        def up(d):
+            out = {}
+            for w in [w for b in json.loads(self.ok("cloud", "out", d=d))["write_files"] for w in b]:
+                with open(w["file_path"], encoding="utf-8") as f:
+                    out[w["path"]] = json.load(f)
+            return out
+        page, folders = up(self.d), []
+        for n in "ab":
+            with open(docs, "w", encoding="utf-8") as f:
+                json.dump([{"path": p, "data": x, "version": "1"} for p, x in page.items()], f)
+            d = os.path.join(self.tmp.name, n)
+            self.ok("cloud", "in", docs, "--slug", "s", d=d)
+            for i in range(42):
+                self.ok("task", "%s %d" % (n, i), d=d)
+            folders.append(d)
+        writes = [up(d) for d in folders]
+        self.assertTrue(all(p.startswith("base/") for w in writes for p in w))
+        self.assertFalse(set(writes[0]) & set(writes[1]))
+        for w in writes:
+            page.update(w)
+        with open(docs, "w", encoding="utf-8") as f:
+            json.dump([{"path": p, "data": x, "version": "1"} for p, x in page.items()], f)
+        with open(os.path.join(self.d, "log", "a.jsonl"), "wb") as f:
+            f.write(b'{"torn')
+        self.ok("cloud", "in", docs, "--slug", "s")
+        self.assertEqual(len(json.loads(self.ok("plan", "--json"))["tasks"]), 87)
+        with open(os.path.join(self.d, ".cloud.json"), "w") as f:
+            f.write('{"slug": "s", "se')
+        self.assertIn("damaged", self.ok("cloud", "status"))
+
+    def test_what_a_field_takes(self):
+        self.site()
+        self.assertIn("takes one value", self.no("batch", stdin='[{"do":"task","set":{"title":["a"]}}]'))
+        self.assertIn("needs a name", self.no("set", "Build", "x:=1"))
+        self.assertIn("from 1 to 52", self.no("load", "--weeks", "0"))
+        self.assertIn("needs `on`", self.no("batch", stdin='[{"do":"note","text":"a"}]'))
+        self.ok("task", "Two\nlines \x1b[31mred", "x:Budget=5k")
+        self.assertIn("Two lines [31mred", self.ok("find", "budget"))
+        self.assertIn("can't be used", self.no("export", "--out", os.path.join(self.tmp.name, "no", "such", "x.csv")))
+
+    def test_json_everywhere(self):
+        self.site()
+        for c in (["today"], ["plan"], ["get", "Build"], ["why", "Site"], ["load"], ["find", "copy"], ["check"], ["recent"], ["report"]):
+            json.loads(self.ok(*c, "--json"))
+        self.assertEqual([x["title"] for x in json.loads(self.ok("why", "Site", "--json"))["chain"]][-1], "Go live")
+
+
+class Layouts(Base):
+    """Made-up rows under the headers these tools really write."""
+
+    def bring(self, text, name="x.csv"):
+        p = os.path.join(self.tmp.name, name)
+        with open(p, "wb") as f:
+            f.write(text if isinstance(text, bytes) else text.encode())
+        out = self.ok("import", p)
+        self.assertIn("nothing new", self.ok("import", p))
+        return out, {t["title"]: t for t in json.loads(self.ok("plan", "--all", "--json"))["tasks"]}
+
+    def test_planner(self):
+        _, t = self.bring("Task ID,Task Name,Bucket Name,Progress,Priority,Assigned To,Created By,Created Date,Start Date,Due Date,Is Recurring,Late,Completed Date,Completed By,Completed Checklist Items,Checklist Items,Labels,Description\n"
+                          "A1,One,Next,Not started,Important,ben.ode@f.test;chi@f.test,x,3/2/2027,3/2/2027,24/2/2027,false,false,,,,,,Read me\nA2,Two,Now,Completed,Low,Ana,x,3/2/2027,,4/3/2027,false,false,5/12/2026,Ana,,,,\n")
+        self.assertEqual([t["One"][k] for k in ("section", "prio", "start", "due", "notes", "owner")], ["Next", "high", "2027-02-03", "2027-02-24", "Read me", "Ben Ode"])
+        self.assertEqual([t["Two"]["status"], t["Two"]["done_at"]], ["done", "2026-12-05"])
+
+    def test_clickup(self):
+        _, t = self.bring('Task ID,Task Custom ID,Task Name,Task Content,Status,Date Created,Due Date,Due Date Text,Start Date,Start Date Text,Parent ID,Assignees,Priority,List Name,Folder Name,Space Name,Time Estimated,Time Estimated Text\n'
+                          'a1,,Billing,Build it,in progress,1,1800000000000,"Friday, January 15th 2027",1799366400000,"1/8/27, 12:00 am",,"[max@f.test, Pat Example]",high,Sprint,Web,Product,57600000,16h\na2,,Tests,,to do,1,,,,,a1,[],normal,Sprint,Web,Product,,\n')
+        self.assertEqual([t["Billing"][k] for k in ("due", "start", "days", "status", "owner", "x:Also on it")], ["2027-01-15", "2027-01-08", 2, "doing", "Max", "Pat Example"])
+        self.assertEqual([t["Tests"]["parent"], t["Tests"].get("owner")], [t["Billing"]["id"], None])
+        self.assertIn("Sprint", self.ok("plan"))
+
+    def test_jira(self):
+        out, t = self.bring("Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Assignee,Created,Updated,Resolved,Due date,Description,Original estimate,Inward issue link (Blocks),Inward issue link (Blocks),Parent\n"
+                            "Design,WEB-1,10001,Story,Done,WEB,Website,Highest,Ana,1,1,20/Dec/26 1:00 PM,15/Jan/27 12:00 AM,d,144000,,,\nPhotos,WEB-3,10003,Task,To Do,WEB,Website,Medium,Ana,1,1,,,d,,,,\nBuild,WEB-2,10002,Story,In Review,WEB,Website,Medium,Ben,1,1,,29/Jan/27 12:00 AM,d,28800,WEB-1,WEB-3,\nPart,WEB-4,10004,Sub-task,To Do,WEB,Website,Low,Ben,1,1,,,d,,,,10002\n")
+        self.assertEqual([t["Design"]["done_at"], t["Design"]["days"], t["Build"]["due"], t["Build"]["days"]], ["2026-12-20", 5, "2027-01-29", 1])
+        self.assertEqual(t["Build"]["after"], [t["Design"]["id"], t["Photos"]["id"]])
+        self.assertEqual(t["Part"]["parent"], t["Build"]["id"])
+        self.assertIn("In Review", out)
+
+    def test_project_and_smartsheet(self):
+        out, t = self.bring(",,WBS,Task Name,Duration,Start,Finish,Predecessors,% Complete,Resource Names\n1,,1,Works,75 days,Mon 1/4/27 8:00 AM,Fri 4/16/27 5:00 PM,,0%,\n2,,1.1,Level,10 days,Mon 1/4/27 8:00 AM,Fri 1/15/27 5:00 PM,,100%,Ana[50%];Ben\n"
+                            '3,,1.2,Mark,3 days,Mon 1/18/27 8:00 AM,Wed 1/20/27 5:00 PM,2,30%,Ben\n4,,1.3,Wall,2 wks,Thu 1/21/27 8:00 AM,Wed 2/3/27 5:00 PM,3FS+2 days,0%,\n5,,1.4,Curing,20 edays,Thu 2/4/27 8:00 AM,Wed 2/24/27 5:00 PM,"4,3SS",0%,\n')
+        self.assertEqual([t[x]["status"] for x in ("Level", "Mark", "Wall")], ["done", "doing", "todo"])
+        self.assertEqual([t["Wall"]["days"], t["Curing"]["lead"], t["Level"]["owner"]], [10, 20, "Ana"])
+        self.assertEqual([t["Wall"]["after"], t["Curing"]["after"], t["Wall"]["parent"]], [[t["Mark"]["id"]], [t["Wall"]["id"]], t["Works"]["id"]])
+        self.assertIn("gap of +2 days", out)
+        self.assertIn("by its start", out)
+        self.ok("export", "--out", os.path.join(self.tmp.name, "back.xlsx"))  # and out, and in again somewhere else
+        d = os.path.join(self.tmp.name, "other")
+        self.ok("init", d=d)
+        self.ok("import", os.path.join(self.tmp.name, "back.xlsx"), d=d)
+        again = {x["title"]: x for x in json.loads(self.ok("plan", "--all", "--json", d=d))["tasks"]}
+        for k in ("days", "lead", "status", "due", "finishes", "owner"):
+            self.assertEqual({n: x.get(k) for n, x in again.items()}, {n: x.get(k) for n, x in t.items()}, k)
+
+    def test_notion_and_other_words(self):
+        _, t = self.bring("Task name,Status,Assignee,Due,Priority,Parent task,Blocked by,Effort\nWebsite,In progress,Ana,\"January 29, 2027\",High,,,Large\nCopy,Not started,Ana,\"January 11, 2027 \u2192 January 15, 2027\",Low,Website (https://www.notion.so/W-a),,\nBuild,Not started,Ana,,P7,Website (https://www.notion.so/W-a),Copy (https://www.notion.so/C-b),\n")
+        self.assertEqual([t["Website"]["due"], t["Copy"]["start"], t["Copy"]["due"], t["Website"]["x:Size"], t["Build"]["x:Priority"]], ["2027-01-29", "2027-01-11", "2027-01-15", "Large", "P7"])
+        self.assertEqual([t["Build"]["after"], t["Build"]["parent"]], [[t["Copy"]["id"]], t["Website"]["id"]])
+        _, t = self.bring("Aufgabe;Status;F\u00e4llig am;Verantwortlich\nEntwurf;Erledigt;15.01.2027;J\u00f6rg\nBau;In Arbeit;31.01.2027;J\u00f6rg\n", "de.csv")
+        self.assertEqual([t["Entwurf"]["status"], t["Bau"]["status"], t["Bau"]["due"], t["Bau"]["owner"]], ["done", "doing", "2027-01-31", "J\u00f6rg"])
+
+    def test_ids_a_spreadsheet_rounded(self):
+        _, t = self.bring("Task ID,Name,Section/Column,Projects,Blocked By (Dependencies)\n1.20871E+15,One,Ready,Back,\n1.20871E+15,Two,Ready,Back,One\n")
+        self.assertEqual(t["Two"]["after"], [t["One"]["id"]])
+
+    def test_not_a_table(self):
+        for n, x in (("a.csv", b""), ("b.csv", bytes(range(256)) * 9), ("c.xls", b"\xd0\xcf\x11\xe0 old"), ("d.xlsx", b"PK no"), ("e.json", b'{"cards":[1],"lists":[]}'), ("f.json", b"[1,2"), ("g.json", b'{"a":1}')):
+            p = os.path.join(self.tmp.name, n)
+            with open(p, "wb") as f:
+                f.write(x)
+            self.no("import", p)
 
 
 if __name__ == "__main__":
