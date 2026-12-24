@@ -163,6 +163,10 @@
     const needs = (i) => [...after.get(i), ...(kids.get(i) || [])]
     const size = new Map(), did = new Map() // days of work in each task with its parts, and how many of them are behind us
     const sum = (ks, of) => ks.reduce((a, k) => a + of(k), 0)
+    const ahead = (n, since, who) => { // what is still to do of n days' work under way: the days gone by are behind us, as the finish already assumes
+      const rest = n - cal.count(since, today - 1, who)
+      return rest > 0 ? rest : Math.min(n, 1)
+    }
     function work(i) {
       const t = T.get(i).f, who = t.owner, state = t.status || 'todo', due = num(t.due), start = num(t.start)
       const mine = (kids.get(i) || []).filter((k) => out.has(k) && out.get(k).dated), opened = mine.filter((k) => st(T.get(k)) !== 'done')
@@ -187,7 +191,7 @@
           if (own(t, 'left')) {
             const b = Math.max(num(t.left_at) === null ? today : num(t.left_at), start || 0)
             f = t.left ? cal.span(b, Math.ceil(t.left), who) : b
-            r.eff = t.left
+            r.eff = mine.length ? t.left : ahead(t.left, b, who)
           } else if (lead) {
             f = s + lead - 1
             r.eff = 0
@@ -196,7 +200,7 @@
             r.eff = 1
           } else {
             f = n ? cal.span(s, Math.ceil(n), who) : s
-            r.eff = own(t, 'days') ? t.days : 1
+            r.eff = !own(t, 'days') ? (mine.length ? 1 : ahead(1, s, who)) : mine.length ? t.days : ahead(t.days, s, who)
           }
           Object.assign(r, { s, f: Math.max(f, cal.step(today, who)), why: 'begun' })
         } else {

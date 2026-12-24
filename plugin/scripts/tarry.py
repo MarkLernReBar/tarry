@@ -270,6 +270,11 @@ def _forecast(S, today, asap):
     def needs(i):
         return after[i] + kids.get(i, [])
 
+    def ahead(n, since, who):
+        """What is still to do of n days' work under way: the days gone by are behind us, as the finish already assumes."""
+        rest = n - cal.count(since, today - 1, who)
+        return rest if rest > 0 else min(n, 1)
+
     def work(i):
         t = T[i]["f"]
         who, state = t.get("owner"), st(T[i])
@@ -302,13 +307,13 @@ def _forecast(S, today, asap):
                     b = num(t.get("left_at"))
                     b = max(today if b is None else b, start or 0)
                     f = cal.span(b, up(t["left"]), who) if t["left"] else b
-                    r["eff"] = t["left"]
+                    r["eff"] = t["left"] if mine else ahead(t["left"], b, who)
                 elif lead:
                     f, r["eff"] = s + lead - 1, 0
                 elif "days" not in t and due is not None:
                     f, r["eff"] = due, 1
                 else:
-                    f, r["eff"] = cal.span(s, up(n), who) if n else s, t.get("days", 1)
+                    f, r["eff"] = cal.span(s, up(n), who) if n else s, t.get("days", 1) if mine else ahead(t.get("days", 1), s, who)
                 r.update(s=s, f=max(f, cal.step(today, who)), why="begun")
             else:
                 gap = 1 if n or lead else 0  # a milestone falls on the day the work before it ends
