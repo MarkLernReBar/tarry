@@ -245,6 +245,7 @@ def columns(m, extra, heads, body, tell):
         if not said:
             tell["title"].append(heads[t] or "column %s" % letter(t))
     tell["read"] += [(heads[n], fields[n]) for n in range(len(heads)) if look[n][1] == 2 and fields[n] and n != t]
+    tell["known"] += [(heads[n], fields[n]) for n in range(len(heads)) if look[n][1] != 2 and fields[n] and fields[n] != "skip" and n != t]
     return fields, t
 
 
@@ -1141,6 +1142,9 @@ def deals(m, P, a, d):
         n_ = note(m, P, i, x, maker, d.get("at"), off, text, listed, hashed, src)
         if n_:
             say("  a note with %s from %s" % (n_, maker))
+        quiet = [text(y["name"], 100) for y in listed(x.get("people")) if y.get("do_not_contact") is True and text(y.get("name"))]
+        if quiet:
+            say("  asked not to be contacted, so nobody should write to: %s" % ", ".join(quiet))
         if text(x.get("owner")):
             say("  sold by %s. Who runs the project is for you to say" % text(x["owner"], 100))
         if amount is not None:
@@ -1183,13 +1187,15 @@ def note(m, P, i, x, maker, at, off, text, listed, hashed, src):
             held.append(m.many(len(rows), one, more))
     facts = []
     for k, v in (x.get("facts") if isinstance(x.get("facts"), dict) else {}).items():
+        if m.fold(k) == "close_date":  # what had been expected; `close` is the day it was won
+            continue
         if text(k) and text(v):
             y, b = "- %s: %s" % (text(k, 60), text(v)), because.get("facts." + str(k))
             b = b if isinstance(b, dict) else {}
             why = ", ".join(filter(None, ('"%s"' % text(b.get("text"), 300) if text(b.get("text")) else "", text(b.get("who"), 100), text(b.get("source"), 200))))
             facts.append((y + (" (%s)" % why if why else ""), known(m.fold(y))))
     add("Facts", facts, "fact")
-    add("People", [(y, known(m.fold(y), ", ")) for y in ("- " + ", ".join(filter(None, (text(p.get("name"), 100), text(p.get("role"), 100)))) for p in listed(x.get("people")) if text(p.get("name")))], "person", "people")
+    add("People", [(y, known(m.fold(y), ", ")) for y in ("- " + ", ".join(filter(None, (text(p.get("name"), 100), text(p.get("role"), 100), "asked not to be contacted" if p.get("do_not_contact") is True else ""))) for p in listed(x.get("people")) if text(p.get("name")))], "person", "people")
     log = sorted((e for e in listed(x.get("log")) if text(e.get("text"))), key=lambda e: text(e.get("at")))[-5:]
     add("What happened last", [("- %s: %s%s" % (" ".join(filter(None, (text(e.get("at"))[:10], text(e.get("kind"), 20)))), text(e["text"]), " (%s)" % text(e["id"], 200) if text(e.get("id")) else ""),
                         any(y.endswith("(%s)" % m.fold(text(e["id"], 200))) for y in said) if text(e.get("id")) else known(m.fold("- %s: %s" % (" ".join(filter(None, (text(e.get("at"))[:10], text(e.get("kind"), 20)))), text(e["text"])))))
@@ -1380,7 +1386,7 @@ def run(m, P, a):
         return board(up, hops + 1) if up else r.get("_board") or name
     for r in rows:  # from the top, so that the rows above are known
         up_of(r)
-    seen, ids, bad, new, same, changed = {}, {}, [], 0, 0, 0
+    seen, ids, bad, new, same, changed, reread = {}, {}, [], 0, 0, 0, 0
     for r in rows:  # ids first, so links can point forward
         key = str(r.get("key") or "")
         if key and len(key) < 9 and not (r.get("project") and re.match(r"^[A-Z][A-Z0-9]+-\d+$", key)):  # "1" or "T-4" is somebody's own numbering: another file has one too
@@ -1692,7 +1698,12 @@ def run(m, P, a):
             bad.append("'%s': %s is %s in the file, and with the %s it has here it would start after it is due; left as it is here" % (r["title"], k, moved.pop(k), "due date" if k == "start" else "start"))
         if moved:
             P.put("task", r["_id"], moved, src)
-            changed += r["_id"] not in back[-1:]
+            if r["_id"] not in back[-1:]:
+                held_ = {str(now[k]) for k in moved if now.get(k) is not None}
+                if {str(v) for v in moved.values() if v is not None} <= held_ and all(k[:2] == "x:" for k, v in moved.items() if v is None):  # the same words, under another heading
+                    reread += 1
+                else:
+                    changed += 1
     noted = 0
     for u in says:
         i = "n_" + hashlib.sha256((u.get("post id") or u["item id"] + u["update content"]).encode()).hexdigest()[:12]
@@ -1722,7 +1733,7 @@ def run(m, P, a):
     bad += odd_links
     F, came = m.forecast(P.S, P.today), {r["_id"] for r in rows}
     saved = None if a.dry_run else P.save()  # before the first word of it: whoever reads this may stop listening
-    print("%s: %s brought in%s%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else "", ", %d of them changed in the file and updated" % changed if changed else "") + (", %d of them deleted here and left deleted" % len(left) if left else ""))
+    print("%s: %s brought in%s%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else "", ", %d of them changed in the file and updated" % changed if changed else "") + (", %d of them the same as before, with a column now read as what it is" % reread if reread else "") + (", %d of them deleted here and left deleted" % len(left) if left else ""))
     if back:
         print("  %s back: an import that brought %s in was undone. What was written on them since is still there" % (m.many(len(back), "task is", "tasks are"), "it" if len(back) == 1 else "them"))
     if left:
@@ -1733,7 +1744,12 @@ def run(m, P, a):
     for k in dict.fromkeys(tell["title"]):
         print("  no column is called a name, so the task names came from '%s'. If that's wrong: undo, then --map \"Its header=title\"" % (k if k.startswith("column ") else m.fold(k)))
     if kind not in ("Asana", "monday.com", "Trello") and tell["text"]:
-        print("  kept as text beside the task, not used for the plan: %s. If one holds something a plan needs: undo, then --map \"Its header=days\" (or start, due, owner, status, after)" % shown(tell["text"]))
+        print("  kept as text beside the task, not used for the plan: %s. If one holds something a plan needs: undo, then --map \"Its header=days\" (or start, due, owner, status, after)" % ", ".join(dict.fromkeys(tell["text"])))
+    if kind not in ("Asana", "monday.com", "Trello") and any(not r.get("_own") for r in rows):
+        plainly = {"prio": "priority (high, low or neither)", "percent": "percent done (some is doing, 100% is done)", "done_at": "the day it was finished", "key": "its number", "lead": "calendar days", "after": "what it waits for"}
+        known = ["'%s' as %s" % (" ".join(h.split()), plainly.get(k, k)) for h, k in dict.fromkeys(tell["known"]) if h and m.fold(h) != k]
+        if known:
+            print("  also read %s" % ", ".join(known))
     if tell["read"]:
         print("  read %s. If that's wrong: undo, then --map \"Its header=x:Its header\" keeps one as text" % ", ".join("'%s' as %s" % (" ".join(h.split()), "its number" if k == "key" else k) for h, k in dict.fromkeys(tell["read"])))
     for k, say in (("wall", "one column per status was read as a board: %s"), ("set_in", "set in from the left, so read as parts of the task above: %s. If that's wrong: undo, and take the indents out in the file"), ("guessed", "several tasks have the name of the one these belong to, so each went under the nearest one above it. Check them, or import one file per project: %s"), ("several", "tasks in several projects there. Here a task has one, so each came in once, with the others as text: %s"), ("headings", "rows read as headings, not as tasks: %s"), ("lone", "rows with only a name, brought in as tasks: %s"), ("down", "blank cells under '%s' were read as the one above"), ("bare", "a column with no header is kept as text: %s"),
@@ -1773,9 +1789,9 @@ def run(m, P, a):
     steps = {str(r["section"]) for r in rows if r.get("section")} if kind == "Asana" and new and not any(r.get("status") for r in rows) else set()
     if len(steps) > 1 and 2 * sum(bool(plain_status(m, x)) or not guess_kind(m, x)[1] for x in steps) > len(steps):
         print("  the sections (%s) look like steps. To make them statuses: --map \"Section/Column=status\" --statuses" % ", ".join(sorted(steps)[:6]))
-    odd = [] if a.statuses or kept or left and new else sorted({t["f"]["x:Status"] for t in (P.S[i] for i in came) if t["f"].get("x:Status") and t["f"].get("status") != "done"}, key=str)
-    if odd and kind != "Trello":
-        print("  statuses I didn't recognise, kept as text and counted as to do: " + ", ".join(odd[:12]))
+    odd = {} if a.statuses or kept or left and new else {k: sorted({str(y["f"]["x:Status"]) for y in (P.S[i] for i in came) if y["f"].get("x:Status") and m.st(y) == k}) for k in ("todo", "doing", "waiting")}
+    if any(odd.values()) and kind != "Trello":
+        print("  statuses I didn't recognise, kept as text. %s" % ". ".join("%s: %s" % (why, ", ".join(odd[k][:12])) for k, why in (("todo", "Counted as to do"), ("doing", "Counted as doing, by what else their rows say, such as a percentage"), ("waiting", "Counted as waiting, by what else their rows say")) if odd[k]))
     if unsure:
         print("  dates like %s were read as %s. If that's wrong, undo this and import again with --dates %s" % (slashed[0][0], "day/month, because the other way work would end before it starts" if dmy else "month/day", "month/day" if dmy else "day/month"))
     if first and second and not a.dates:

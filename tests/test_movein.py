@@ -276,6 +276,23 @@ class Deals(Move):
     def events(self):
         return len(T.Plan(self.d).events)
 
+    def test_the_file_horseman_writes(self):
+        """The shape its own command wrote, made-up deal: someone who asked to be left alone, and the day it had been expected."""
+        d = {"format": "handoff/1", "from": "horseman", "at": "2027-01-04T20:46:31Z", "deals": [{"link": "horseman:deal_2k", "name": "Hartley rollout", "account": "Hartley Haulage", "status": "won", "stage": "won",
+             "amount": 26000, "currency": "USD", "close": "2027-01-04", "owner": "Ana Ruiz", "facts": {"close_date": "2026-12-22", "problem": "Phoned in by hand"},
+             "people": [{"name": "Dana Reyes", "email": "dana@hartleyhaulage.example"}, {"name": "Lou Finch", "do_not_contact": True, "role": "Fleet Manager"}],
+             "tasks": [{"id": "horseman:task_h4", "title": "Send the one-pager", "due": "2027-01-08", "owner": "Ana Ruiz"}]}]}
+        p = self.file(d)
+        out = self.ok("import", p)
+        self.assertIn("nobody should write to: Lou Finch", out)
+        note = self.state()[3][0]
+        note = note if isinstance(note, str) else json.dumps(note)
+        self.assertIn("Lou Finch, Fleet Manager, asked not to be contacted", note)
+        self.assertNotIn("close_date", note)
+        again = self.ok("import", p)
+        self.assertIn("nobody should write to: Lou Finch", again)
+        self.assertIn("nothing new", again)
+
     def test_a_won_deal_becomes_a_project_once(self):
         p, n = self.file(DEAL), self.events()
         dry = self.ok("import", p, "--dry-run")

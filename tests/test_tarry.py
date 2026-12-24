@@ -700,6 +700,29 @@ class SmallThings(Base):
         due = self.dates("due")
         self.assertEqual(due, {"Tile": "2027-01-08", "Cook": "2027-03-12"})
 
+    def test_the_import_says_what_it_did(self):
+        """A backlog with a percentage beside words of its own, twelve columns, and a plan that an older version had read less of."""
+        own = ["Area", "Risk", "Goal", "Proof", "Team", "Wave", "Surface", "Reason"]
+        p = os.path.join(self.tmp.name, "backlog.csv")
+        with open(p, "w") as f:
+            f.write(",".join(["Feature", "Priority", "Percent Complete", "Execution Status"] + own) + "\n")
+            for n in range(6):
+                f.write(",".join(["A whole sentence about feature %d" % n, "P1", "0%" if n % 2 else "40%", "Not touched" if n % 2 else "Partly there"] + ["%s%d" % (x, n) for x in own]) + "\n")
+        with_text = self.ok("import", p, "--map", "Execution Status=x:Execution Status")
+        for x in own:
+            self.assertIn(x, with_text.split("kept as text beside")[1].split("\n")[0])
+        self.assertIn("'Percent Complete' as percent done", with_text)
+        self.assertIn("'Priority' as priority", with_text)
+        out = self.ok("import", p)
+        self.assertIn("6 of them the same as before", out)
+        self.assertNotIn("changed in the file", out)
+        self.assertIn("Counted as to do: Not touched. Counted as doing, by what else their rows say, such as a percentage: Partly there", out)
+        with open(p) as f:
+            text = f.read()
+        with open(p, "w") as f:
+            f.write(text.replace("Partly there", "Half built"))
+        self.assertIn("3 of them changed in the file and updated", self.ok("import", p))
+
 
 if __name__ == "__main__":
     unittest.main()

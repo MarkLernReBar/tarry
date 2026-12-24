@@ -17,7 +17,7 @@ Standard library only. No network access. Python 3.8+.
 import argparse, collections, contextlib, difflib, functools, hashlib, io, json, os, re, secrets, shutil, sys, unicodedata
 from datetime import date, datetime, timedelta, timezone
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ALPHA = "23456789abcdefghjkmnpqrstvwxyz"
 STATUS = ("todo", "doing", "waiting", "done")
