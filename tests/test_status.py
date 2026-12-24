@@ -220,7 +220,7 @@ class Import(B.Base):
     def test_offered_then_kept(self):
         p = self.put(self.ROWS)
         out = self.ok("import", p, "--dry-run")
-        for x in ("--statuses would keep 'In review' as doing (1 task)", "'With client' as waiting", "'Published' as to do (1 task: sounds finished, so please say)", "'Icebox' as to do (1 task: I can't tell"):
+        for x in ("--statuses would keep 'In review' as doing (1 task)", "'With client' as waiting", "read as done: Published", "'Icebox' as to do (1 task: I can't tell"):
             self.assertIn(x, out)
         out = self.ok("import", p, "--statuses", "--kind", "Published=done")
         self.assertIn("'Published' as done (1 task)", out)
