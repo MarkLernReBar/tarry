@@ -145,7 +145,7 @@
     const [head, n, byCal] = gapOf(g)
     let d = head ? r.s : r.f
     if (byCal) d += n
-    else if (n > 0) d = cal.span(d + 1, n)
+    else if (n > 0) d = head ? cal.span(d, n + 1) : cal.span(d + 1, n)
     else if (n < 0) d = cal.span((head ? d : cal.step(d, undefined, -1)) - 1, -n, undefined, -1)
     return head ? d : d + size
   }

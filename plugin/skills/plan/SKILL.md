@@ -46,6 +46,8 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "I've started" / "it needs two more days" | `status=doing` / `left=2` |
 | "Can't start until the 20th" | `start=2027-01-20` |
 | "After the review is done" | `after="Client review"`. `after+=` adds one, `after-=` removes one, `;` between several |
+| "Paint two days after the plaster, it has to dry" | `after="Plaster +2 calendar days"`: drying goes on over a weekend. `+2d` is two working days |
+| "Start testing three days before the build ends" / "a week after the build starts" | `after="Build -3d"` / `after="Build start +5d"`. Halfway through: `start` and half its size, and say that it won't follow if the size changes |
 | "Waiting for legal, they said Friday" | `waiting_on="legal's answer" until=friday` |
 | "Tom is off 18 to 22 January" | `set Tom off+="2027-01-18 to 2027-01-22"`. A Friday lunch is not time off |
 | "Tom is leaving, last day 8 January" | `set Tom gone=2027-01-08`. It names what is still his after that day. The forecast assumes someone takes over at the same pace, so ask who, and add handover time if there is any |
@@ -54,7 +56,7 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |
 | Something with no field here | `x:Budget=1200` |
 
-Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for. A new owner is added as a person by name.
+Part of a bigger task: `parent`. The size of a task with parts is for all of it, parts and all; without one, it ends when its last part does. A part can't start before what its parent waits for. A new owner is added as a person by name. `after=` says all of it, gaps too; `after+="Plaster +3d"` changes one gap and leaves the rest. A gap goes when its link goes. A name that really ends in `+2d` is read as the name; if it could be both, the script asks for the id.
 
 **Do it, then say it.** A stated fact is written without asking. Undo is cheap. Ask first only when you can't tell which task they mean, when the promise itself might be changing, or when more than ten things would be deleted or changed.
 

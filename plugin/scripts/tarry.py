@@ -249,7 +249,7 @@ def opens(cal, r, g, size):
     if by_cal:
         d += n
     elif n > 0:
-        d = cal.span(d + 1, n, None)
+        d = cal.span(d, n + 1, None) if head else cal.span(d + 1, n, None)
     elif n < 0:
         d = cal.span((d if head else cal.step(d, None, -1)) - 1, -n, None, -1)
     return d if head else d + size
