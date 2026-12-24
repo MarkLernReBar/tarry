@@ -732,7 +732,7 @@ class Plan:
         self.who = who or "me"
         self.tx = new_id("tx")
         self.today = num(today or os.environ.get("TARRY_TODAY")) if (today or os.environ.get("TARRY_TODAY")) else self.now_day()
-        self.S0, self.alias = self.S, {}
+        self.S0, self.alias, self.srcs = self.S, {}, None
 
     def now_day(self):
         tz = self.S.get("plan", {}).get("f", {}).get("tz")
@@ -860,6 +860,23 @@ class Plan:
         if len(xs) > 1:
             raise Stop("'%s' was deleted more than once: %s. Use the id." % (ref, "; ".join("%s [%s]" % (self.full(x), x["id"]) for x in xs[-8:])))
         return xs[0] if xs else None
+
+    def came_from(self, src):
+        """The task that came in from this one thing somewhere else, such as a form's answer or a task in another tool, even if it was deleted since. None if there is none, or making it was undone.
+        Only an id is one thing: one word with a number in it. "Kickoff on 5 May", a day or a web address can be where many tasks came from."""
+        src = str(src or "").strip()[:300]
+        if re.search(r"\s|://", src) or not re.search(r"\d", re.sub(r"\d{4}-\d\d-\d\d", "", src)):
+            return None
+        if self.srcs is None:
+            self.srcs, made, off = {}, set(), unmade(self.events)
+            for e in self.events:
+                if e["k"] == "task" and e["id"] not in made:
+                    made.add(e["id"])
+                    if e.get("src") and e["id"] not in off:
+                        self.srcs[str(e["src"])] = e["id"]
+            self.srcs.update({x["f"]["x:From"]: i for i, x in self.S.items() if x["k"] == "task" and "x:From" in x["f"] and i not in off})
+        i = self.srcs.get(src) or next((e["id"] for e in self.new if e["k"] == "task" and src in (e.get("src"), e["f"].get("x:From")) and e["id"] not in self.S0), None)
+        return self.S.get(i)
 
     def full(self, x):
         p = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
@@ -1169,6 +1186,9 @@ class Plan:
             twin = [x for x in live(self.S, do) if fold(label(x)) == fold(name) and (do != "task" or (x["f"].get("project") == f.get("project") and x["f"].get("parent") == f.get("parent") and st(x) != "done"))]
             if twin and not (force or op.get("force")):
                 raise Stop("There is already a %s called '%s' [%s]. Change that one with `set`, or repeat with --force if it is a different one." % (do, label(twin[0]), twin[0]["id"]))
+            had = self.came_from(src) if do == "task" and not (force or op.get("force")) else None
+            if had:
+                raise Stop("%s has come in already: %s [%s]%s. Leave it out, or change that one with `set`. If this is a second task from the same place, repeat with --force." % (src, self.full(had), had["id"], ", deleted since" if had["f"].get("deleted") else ", done" if st(had) == "done" else ""))
             if do == "task" and f.get("parent") and not f.get("project"):
                 f["project"] = self.S[f["parent"]]["f"].get("project")
             i = new_id({"task": "t", "project": "pr", "person": "p"}[do])
@@ -1214,9 +1234,16 @@ class Plan:
                 self.notes.append("note: %s's last day is %s. %s" % (label(x), nice(num(f["gone"]), self.today), "Nothing of theirs runs past it." if not over else "These run past it and need someone; until then the forecast assumes a replacement at the same pace: " + "; ".join(label(t) for t in over[:8])))
             if do == "restore" and x["k"] == "project":  # and what went with it
                 tx = [e["tx"] for e in self.events if e["id"] == i and e["f"].get("deleted")][-1:]
-                for j in dict.fromkeys(e["id"] for e in self.events if e["tx"] in tx and e["k"] == "task" and e["f"].get("deleted")):
-                    if self.S[j]["f"].get("deleted"):
-                        self.put("task", j, {"deleted": None}, src)
+                went = [self.S[j] for j in dict.fromkeys(e["id"] for e in self.events if e["tx"] in tx and e["f"].get("deleted")) if self.S[j]["f"].get("deleted")]
+                back = [t for t in went if t["k"] == "task" and t["f"].get("project") == i]
+                on = {i} | {t["id"] for t in back}
+                for y in back + [n for n in went if n["k"] == "note" and n["f"].get("on") in on]:
+                    self.put(y["k"], y["id"], {"deleted": None}, src)
+            if do == "restore" and x["k"] != "person":  # undoing an import takes the people it made as well
+                off = unmade(self.events)
+                for j in dict.fromkeys(self.S[e["id"]]["f"].get("owner") for e in list(self.new)):
+                    if j in off and self.S[j]["f"].get("deleted"):
+                        self.put("person", j, {"deleted": None}, src)
             home = self.S.get(x["f"].get("project")) if x["k"] == "task" else None
             if home and f.get("due") and (num(home["f"].get("due")) or num(f["due"])) < num(f["due"]) and st(self.S[i]) != "done":
                 self.notes.append("note: %s itself is still promised for %s. If that promise moved too, set it on the project" % (label(home), nice(num(home["f"]["due"]), self.today)))
@@ -1808,6 +1835,26 @@ def undone(events, more=None):
     return gone, born, [e for e in events if (born[e["id"]] == aim[e["tx"]] and e["tx"] not in gone if aim[e["tx"]] else e["tx"] not in gone or born[e["id"]] == e["tx"])]
 
 
+def unmade(events):
+    """What is in the bin only because the change that made it, or the import that brought it back, was undone. Nobody deleted it on purpose, so it may come in again."""
+    tx, born, bin_ = {}, {}, {}
+    for e in events:
+        tx.setdefault(e["tx"], str(e.get("src") or ""))
+        born.setdefault(e["id"], e["tx"])
+        if "deleted" in e["f"]:
+            bin_[e["id"]] = e["tx"] if e["f"]["deleted"] else None
+    out = set()
+    for i, x in bin_.items():
+        root = x
+        for _ in range(len(tx)):  # an undo of an undo: what was it all about?
+            if not (root and tx[root][:5] == "undo " and tx[root][5:] in tx):
+                break
+            root = tx[root][5:]
+        if x and root != x and (root == born[i] or tx[root].startswith("import ")):
+            out.add(i)
+    return out
+
+
 def undo(P, tx):
     """Put back what a change replaced, as a new change. Anything changed again since keeps its newer value."""
     es = [e for e in P.events if e["tx"] == tx]
@@ -2126,7 +2173,7 @@ def main(argv=None):
     p.add_argument("--no-notes", action="store_true")
     p.add_argument("--outside", action="store_true", help="for a client: the timeline alone, without people, notes, sizes or your own fields")
     cmd("export", "a spreadsheet of every task: name it .xlsx for Excel, or .csv").add_argument("--out")
-    p = cmd("import", "bring in an export of Asana, monday.com, Trello or any table", True)
+    p = cmd("import", "bring in an export of Asana, monday.com, Trello or any table, or won deals (handoff/1)", True)
     p.add_argument("file")
     p.add_argument("--project", help="put everything in this project")
     p.add_argument("--map", action="append", help='"Column name=field"')

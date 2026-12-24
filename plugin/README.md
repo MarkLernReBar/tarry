@@ -41,7 +41,7 @@ It needs Python 3.8 or later and nothing else. Then say **"plan this project"** 
 | `start` | A first plan from a brief, notes or a sentence |
 | `plan` | Every day: add, change, what-if, why, undo |
 | `status` | My day, status reports, chasing, all on a schedule if you want |
-| `import` | Moving in from Asana, monday.com, Trello or a spreadsheet, and out |
+| `import` | Moving in from Asana, monday.com, Trello or a spreadsheet, a project from a deal won in Horseman CRM or Ichabod, and out |
 | `live` | The team's page |
 | `grow` | Notifications, forms, time tracking: the right tool, tied in |
 
