@@ -33,12 +33,13 @@ function big(n) {
       const p = await open(big(n)); await rest(p, 3000)
       await grab(p, 'Task 0.1', 1)
       const q = await bar(p, 'Task 0.1').boundingBox(), cdp = await p.context().newCDPSession(p)
-      const run = await p.evaluate(() => { window.marks = []; const go = (t) => { marks.push(t); window.on = requestAnimationFrame(go) }; go(performance.now()) })
+      await p.evaluate(() => { window.marks = []; const go = (t) => { marks.push(t); window.on = requestAnimationFrame(go) }; go(performance.now()) })
       await cdp.send('Performance.enable'); const busy = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
       const b0 = await busy(), t0 = Date.now(); let i = 0
       while (Date.now() - t0 < 5000) { const k = (i++ % 240) / 240; await p.mouse.move(q.x + 5 + (k < 0.5 ? k : 1 - k) * 700, q.y + 9); await new Promise((r) => setTimeout(r, 6)) }
       const b1 = await busy(), d = await p.evaluate(() => { cancelAnimationFrame(on); return marks.slice(1).map((t, i) => t - marks[i]).sort((a, b) => a - b) }), at = (x) => d[Math.floor(d.length * x)].toFixed(1)
       console.log(n + ' tasks: ' + d.length + ' frames, middle ' + at(0.5) + ' ms, 95th ' + at(0.95) + ' ms, longest ' + d[d.length - 1].toFixed(1) + ' ms; main thread ' + (((b1.TaskDuration - b0.TaskDuration) * 1000) / d.length).toFixed(1) + ' ms a frame. ' + (await p.textContent('#read .big')))
+      await p.mouse.move(q.x + 200, q.y + 9); await rest(p, 300)
       const t1 = Date.now(); await p.mouse.up(); await p.waitForSelector('#out .go'); console.log('  letting go: ' + (Date.now() - t1) + ' ms'); await p.close()
     }
     await b.close(); srv.close(); return
