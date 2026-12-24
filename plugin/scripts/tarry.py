@@ -1479,6 +1479,8 @@ def cmd_load(P, a):
                 for t in w["tasks"][:8]:
                     print("    " + line(P, F, P.S[t], True))
                 break
+    if any(w["work"] > w["room"] + .5 for ws in L.values() for w in ws):
+        print("The finishes above take it that all of this gets done side by side. `level` looks for starts that make it fit, and saves nothing.")
 
 
 def cmd_report(P, a):
@@ -1924,6 +1926,11 @@ def main(argv=None):
     cmd("get", "one thing, with everything about it").add_argument("ref")
     cmd("why", "what a date rests on").add_argument("ref")
     cmd("load", "who has too much").add_argument("--weeks", type=int, default=6)
+    p = cmd("level", "a way out when someone has too much: which start to move. Saves nothing without --apply")
+    p.add_argument("who", nargs="?")
+    p.add_argument("--weeks", type=int, default=6)
+    p.add_argument("--apply", action="store_true", help="set the starts it found, unless that breaks a promise")
+    p.add_argument("--even-late", action="store_true", help="the cheapest way, though it breaks a promise")
     p = cmd("report", "what changed since a day")
     p.add_argument("project", nargs="?")
     p.add_argument("--since", default="-7d")
@@ -2004,6 +2011,11 @@ def main(argv=None):
                     P.do(s, a.force)
                 except Stop as e:
                     raise Stop("step %d: %s" % (n, e))
+        elif a.cmd == "level":
+            sys.path.insert(0, HERE)
+            import tarry_level
+            tarry_level.run(sys.modules[__name__], P, a)
+            return 0
         elif a.cmd == "import":
             sys.path.insert(0, HERE)
             import tarry_import
