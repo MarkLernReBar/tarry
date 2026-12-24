@@ -252,6 +252,20 @@ def letter(n):
     return (letter(n // 26 - 1) if n > 25 else "") + chr(65 + n % 26)
 
 
+class Indented(str):
+    """A cell set in from the left, and how far."""
+
+
+def set_in(s, deep=0):
+    """The text without the blanks around it. Two or more blanks in front, or Excel's own indent, set it in; one is a slip of the thumb."""
+    t = s.strip()
+    front = len(s) - len(s.lstrip(" \u00a0\t\u3000"))
+    if t and (deep or front > 1):
+        t = Indented(t)
+        t.deep = deep * 100 + front
+    return t
+
+
 def _cells(root, ns, strings, styles, base, tell):
     """Rows of one worksheet as lists of text. Rows that were left out of the file because they are blank come back as blank ones."""
     at = 0
@@ -290,7 +304,7 @@ def _cells(root, ns, strings, styles, base, tell):
                 s = "%.12g" % float(s)
             if not s and c.find(ns + "f") is not None:
                 tell["unworked"].append(c.get("r") or "")
-            out.append(s.strip())
+            out.append(set_in(s, styles.get("deep", {}).get(int(c.get("s") or 0), 0)))
         yield out
 
 
@@ -319,6 +333,9 @@ def xlsx(m, path, tell):
             for i, x in enumerate(xfs if xfs is not None else ()):
                 n = int(x.get("numFmtId") or 0)
                 f = own.get(n, "d" if n in (14, 15, 16, 17) else "dh" if n == 22 else "h" if n in (18, 19, 20, 21) else "%" if n in (9, 10) else "")
+                deep = next((y.get("indent") for y in x.iter(ns + "alignment") if y.get("horizontal") in (None, "left", "distributed")), None)
+                if (deep or "").isdigit() and int(deep):
+                    styles.setdefault("deep", {})[i] = int(deep)
                 styles[i] = "%" if "%" in f else "dh" if re.search("[dy]", f) and "h" in f else "d" if re.search("[dy]", f) else "h" if "h" in f else None
         if "xl/workbook.xml" in has:
             root, ns = opened("xl/workbook.xml")
@@ -538,14 +555,14 @@ def tables(m, rows, extra, tell, merged=()):
             continue
         if blank and out and len(full) > 1 and "title" in [means(m, extra, r[n])[0] for n in full] and all(means(m, extra, r[n])[1] < 9 for n in full):  # another table further down, with columns of its own
             return settle(m, out, tell) + tables(m, [[]] * i + rows[i:], extra, tell, {k: v for k, v in dict(merged).items() if k[0] > i})
-        if len(full) == 1 and sub is None and len([h for h in heads if h]) > 1:
+        if len(full) == 1 and (sub is None or r[0]) and len([h for h in heads if h]) > 1:  # with a subitem table open, what starts in the first column is not a subitem
             n, text = full[0], r[full[0]]
             wordy = re.search(r"[^\W\d_]{2}", text) and day(text) is None
             if n == t or wordy and fields[n] in (None, "section", "project", "wbs", "key", "due", "start", "done_at", "status"):
-                out.append({"title": text, "_maybe": True, "_group": group, "_board": board, "_line": i - start, "_blank": blank, "_aside": n != t, "_wide": len([h for h in heads if h]) > 2, "_row": i + 1, "_after": monday})
+                out.append({"title": text, "_maybe": True, "_group": group, "_board": board, "_line": i - start, "_blank": blank, "_aside": n != t, "_wide": len([h for h in heads if h]) > 2, "_row": i + 1, "_after": monday, "_in": getattr(text, "deep", 0) if n == t else 0})
                 last, blank = out[-1], False
                 continue
-        blank = False
+        blank, bare = False, []
         row = {"_group": group, "_board": board, "_line": i - start, "_row": i + 1, "_h": {}}
         hs, ks, ns = sub if sub and not r[0] else (heads, fields, order)
         for n in ns:
@@ -572,11 +589,11 @@ def tables(m, rows, extra, tell, merged=()):
                     name += " +"
                 row[name] = v
                 if not hs[n]:
-                    tell["bare"].append(h)
+                    bare.append(h)
         for n in range(len(hs), len(r)):  # cells to the right of the last header
             if r[n]:
                 row["x:Column " + letter(n)] = r[n]
-                tell["bare"].append("Column " + letter(n))
+                bare.append("Column " + letter(n))
         if row.get("_bars"):
             spread(m, row, heads, bars, "due" in fields or "start" in fields, tell)
         if sub and not r[0]:
@@ -591,6 +608,8 @@ def tables(m, rows, extra, tell, merged=()):
         if re.match(r"^(?:grand |sub-?)?(?:totals?|sum|summe|gesamt|totale|totaal)\b(?: \w+)?[: ]*$", m.fold(row.get("title") or "")) and all(n == t or re.match(r"^[^\w]*[\d.,: ]+\W*[a-z]{0,5}$", r[n].lower()) for n in full):
             tell["totals"].append(" ".join(r[n] for n in full))
         elif row.get("title"):
+            row["_in"] = getattr(r[t], "deep", 0) if not sub and t < len(r) else 0
+            tell["bare"] += bare
             out.append(row)
         elif not monday:
             tell["nameless"].append("row %d (%s)" % (i + 1, ", ".join(x for x in r if x)[:100]))
@@ -644,7 +663,7 @@ def settle(m, out, tell):
     for n in reversed(maybe):
         x, text = out[n], out[n]["title"]
         sign = x["_aside"] or text.endswith(":") or text.isupper() and len(text) > 3 or re.match(r"(?i)^(?:phase|week|stage|sprint|section|part|month|quarter|q[1-4]|step)\b ?\d", text)
-        if (leads(n) or n + 1 in heads) and (sign or even or spaced) and not x["_after"]:
+        if (leads(n) or n + 1 in heads) and (sign or (even or spaced) and not (n + 1 < len(out) and out[n + 1].get("_in", 0) > x["_in"])) and not x["_after"]:  # what is set in under it are its parts
             heads.add(n)
     keep, now = [], None
     for n, x in enumerate(out):
@@ -693,6 +712,44 @@ def workbook(m, sheets, extra, tell):
     return out, says
 
 
+COMPANY = re.compile(r"^(?:Inc|LLC|LLP|Ltd|Limited|PLC|Corp|Co|GmbH|AG|BV|Pty|SA|SARL|SL|S\.A|B\.V)\b", re.I)
+
+
+def several(r, common, rows):
+    """The projects one row names. Asana puts commas between them, and a name can hold commas of its own: "Lumen, Inc. - Website"."""
+    if r.get("_homes") or not r.get("project"):
+        return r.get("_homes") or []
+    parts = []
+    for x in (x.strip() for x in str(r["project"]).split(",")):
+        if parts and COMPANY.match(x):
+            parts[-1] += ", " + x
+        elif x:
+            parts.append(x)
+    own = [x.strip() for x in str(common or "").split(",")]
+    if len(own) > 1:  # the name that every row has is one name
+        parts = [x.strip() for x in str(r["project"]).split(",")]
+        n = next((n for n in range(len(parts)) if parts[n:n + len(own)] == own), None)
+        parts = parts if n is None else [common] + parts[:n] + parts[n + len(own):]
+    return parts or [str(r["project"]).strip()]
+
+
+def revive(m, P, rows, off, src):
+    """People that undoing an import took away, if this file names them: the same ones again, with what was known about them."""
+    lost = [p for p in P.S.values() if p["k"] == "person" and p["id"] in off and p["f"].get("deleted")]
+    if not lost:
+        return
+    for r in rows:
+        who = split_names(P, r["owner"])[0] if r.get("owner") else r.get("email")
+        k, mail, old = m.fold(who or ""), m.fold(r.get("email") or ""), P.S.get(r["_id"], {"f": {}})["f"]
+        for p in lost if k and k not in NOBODY else ():
+            n = m.fold(m.label(p))
+            if n == k or mail and mail == m.fold(p["f"].get("email", "")) or old.get("deleted") and old.get("owner") == p["id"] and (n.split()[0] == k or k.split()[0] == n):
+                if not any(m.fold(m.label(q)) == n for q in m.live(P.S, "person")):
+                    P.put("person", p["id"], {"deleted": None}, src)
+                    lost = [q for q in lost if q is not p]
+                break
+
+
 def home_project(rows):
     """The project the export was made from. Asana lists every project a task is in, in any order, and names can hold commas: the one all rows share is it."""
     xs = {str(r["project"]).strip() for r in rows if r.get("project")}
@@ -739,6 +796,9 @@ def asana(m, xs):
             if c.get("display_value"):
                 k = FIND.get(m.fold(c.get("name")))
                 r["x:" + str(c["name"])[:60] if k not in ("prio", "status") or r.get(k) else k] = str(c["display_value"])
+        in_ = [x.get("name") for x in t.get("projects") or [] if x.get("name")] or [x["project"].get("name") for x in t.get("memberships") or [] if x.get("project")]
+        if len(in_) > 1:
+            r["_homes"] = in_
         if up:
             r["_under"] = up
         out.append(r)
@@ -797,7 +857,7 @@ def _rows_of(m, path, extra, tell):
     said = re.match(r"sep=(.)\r?\n", text)  # a line Excel understands
     text = text[said.end():] if said else text
     csv.field_size_limit(10 ** 8)
-    rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text.replace("\0", ""), newline=""), delimiter=said[1] if said else separator(text))]
+    rows = [[set_in(c) for c in r] for r in csv.reader(io.StringIO(text.replace("\0", ""), newline=""), delimiter=said[1] if said else separator(text))]
     out = tables(m, rows, extra, tell)
     return out, "Asana" if "Section/Column" in text[:2000] else "Trello" if "Card ID" in text[:200] else "table", name, []
 
@@ -829,7 +889,279 @@ def brought(P):
     return out
 
 
+MONEY = r"(?:US|CA|AU|NZ|HK|[ACR])?[$\u20ac\u00a3\u00a5\u20b9\u20aa]|\b(?:USD|EUR|GBP|CAD|AUD|NZD|JPY|CHF|ILS|INR|SEK|NOK|DKK|PLN|SGD|ZAR|MXN|BRL%s)\b"
+WHEN = re.compile(r"deadline|launch|live|due|deliver|finish|promis|need.*by|target|go.?live|complet|start|move.?in|open", re.I)
+
+
+def no_money(s, amount, currency):
+    """A name without the sums of money in it: names are on the page a client sees."""
+    n = r"\d+(?:[.,'\u00a0]\d+|[ ]\d{3}\b)*(?:\s?(?:k|m|bn|thousand|million|grand)\b)?"
+    sign = MONEY % ("|" + currency if re.match(r"^[A-Z]{3}$", currency) else "")
+    out = re.sub(r"(?:%s)\s?%s|\b%s\s?(?:%s|dollars|euros|pounds)" % (sign, n, n, sign), "(sum)", s, flags=re.I)
+    if amount:
+        k = "%g" % (amount / 1000) if amount >= 1000 and amount % 100 == 0 else None
+        same = [r"[,.' \u00a0]?".join(re.findall(r"^\d{1,3}(?=(?:\d{3})*$)|\d{3}", "%d" % amount)) + r"(?:[.,]\d\d)?"] + ([re.escape(k) + r"\s?(?:k|thousand|grand)"] if k else [])
+        out = re.sub(r"(?<![\w.,])(?:%s)(?![\w]|[.,]\d)" % "|".join(same), "(sum)", out, flags=re.I) if amount >= 100 and not 1900 <= amount <= 2100 else out
+    return out
+
+
+def deals(m, P, a, d):
+    """Won deals from a sister plugin or a CRM, in the shape "handoff/1": a project for each, its open promises as the first tasks. What is written in it is data, whatever it says."""
+    n = re.match(r"^handoff/(\d+)$", str(d["format"]).strip())
+    if not n or int(n[1]) > 1:
+        raise m.Stop("That file is written as '%s', and this version of Tarry reads handoff/1. Update Tarry, or ask for the file as handoff/1. Nothing was read." % str(d["format"])[:40])
+    if a.map or a.statuses or a.kind:
+        raise m.Stop("--map, --statuses and --kind are for spreadsheets. A file of deals needs none of them.")
+    text = lambda v, n=500: " ".join(m.CONTROL.sub(" ", str(v)).split())[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+    listed = lambda v: [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+    maker, src, hashed = text(d.get("from"), 60) or "somewhere", "import " + os.path.basename(a.file), lambda p, *xs: p + hashlib.sha256("|".join(("handoff",) + xs).encode("utf-8", "replace")).hexdigest()[:12]
+    xs, off, was = listed(d.get("deals")), m.unmade(P.events), brought(P)
+    if not isinstance(d.get("deals"), list):
+        raise m.Stop("That file has no list of deals in it.")
+    count = collections.Counter(m.fold(text(x.get("status"))) or "without a status" for x in xs)
+    won = [x for x in xs if m.fold(text(x.get("status"))) == "won"]
+    out, ask, new, fresh = [], [], 0, 0
+    say = lambda s: out.append("  " + s)
+
+    def refs_of(x):
+        link, i = text(x.get("link"), 300), text(x.get("id"), 200)
+        return link, "%s:%s" % (maker, i) if i else ""
+
+    def named(x):  # what its project is called
+        name, account = text(x.get("name"), 200), text(x.get("account"), 90)
+        amount = x.get("amount") if isinstance(x.get("amount"), (int, float)) and not isinstance(x.get("amount"), bool) and abs(x["amount"]) < 1e15 else None
+        safe = lambda s: no_money(s, amount, text(x.get("currency"), 9).upper())
+        return name, safe(name if not account or m.fold(account) in m.fold(name) else "%s (%s)" % (name, account))[:300], safe, amount
+
+    def projects_of(x):
+        """The projects of this deal: by its link, or the sender's own id. Without either, by its name and account."""
+        refs = [y for y in refs_of(x) if y]
+        tied = [p for p in P.S.values() if p["k"] == "project" and "x:Deal" in p["f"]]
+        words = m.fold("%s: %s" % (maker, named(x)[1]))
+        hit = [p for p in tied if p["f"]["x:Deal"] in refs or p["f"].get("x:Deal id") in refs or m.fold(p["f"]["x:Deal"]) == words] or [p for p in tied if not refs and m.fold(m.label(p)) == m.fold(named(x)[1])]
+        return [p for p in hit if not p["f"].get("deleted")] or hit
+    loose = [x for x in won if not projects_of(x)]
+    if a.project and len(loose) > 1:
+        raise m.Stop("--project names the project of one won deal, and %d in this file have none yet" % len(loose))
+
+    def put(kind, i, f, says):
+        """Add it, or change what the file changed and nobody changed here. Something the file doesn't mention stays as it is."""
+        x, then = P.S.get(i), was.get(i, ({}, ""))[0]
+        if not x:
+            P.put(kind, i, f, src)
+            return True
+        now, moved = x["f"], {}
+        if now.get("deleted"):
+            moved["deleted"] = None
+        for k, v in f.items():
+            if v in (now.get(k), then.get(k)):
+                continue
+            name = {"x:Work can start": "the day work can start"}.get(k, k)
+            before, after = [P.shown(k, z) if z else "nothing" for z in (now.get(k), v)]
+            if now.get(k) == then.get(k):
+                moved[k] = v
+                if not now.get("deleted"):
+                    say("%s'%s': %s was %s, now %s, because the file changed" % (says, m.label(x), name, before, after))
+            else:
+                ask.append("'%s': %s was changed here and in the file; left as it is here, %s (the file says %s)" % (m.label(x), name, before, after))
+        if moved:
+            P.put(kind, i, moved, src)
+        return bool(now.get("deleted"))
+    for x in xs:
+        (link, own), (name, title, safe, amount), mine = refs_of(x), named(x), projects_of(x)
+        if x not in won:
+            for p in mine if not (mine and mine[0]["f"].get("deleted")) else ():
+                ask.append("'%s' is %s in this file, and has a project here, %s. Nothing was changed on it" % (name, "'%s'" % text(x["status"], 20) if text(x.get("status")) else "without a status", m.label(p)))
+            continue
+        if not name:
+            ask.append("a won deal has no name, so it was left out")
+            continue
+        if len(mine) > 1:
+            ask.append("'%s' belongs to %d projects here (%s), so nothing was changed. Which one is it?" % (name, len(mine), "; ".join("%s [%s]" % (m.label(p), p["id"]) for p in mine)))
+            continue
+        p = mine[0] if mine else None
+        if p and p["f"].get("deleted") and p["id"] not in off:
+            ask.append("'%s' had a project here and somebody deleted it, so it was not made again. To have it back: restore %s" % (name, p["id"]))
+            continue
+        f = {"name": title, "x:Deal": link or own or "%s: %s" % (maker, title)}
+        if own and own != f["x:Deal"]:
+            f["x:Deal id"] = own
+        close = x.get("close") if m.num(x.get("close")) is not None else None
+        if close:
+            f["x:Work can start"] = close
+        i = p["id"] if p else hashed("pr_", f["x:Deal"])
+        if p:
+            for k in ("x:Deal id",) + (() if link else ("x:Deal",)):  # a link that came later is added, and never replaced by less
+                if k in p["f"]:
+                    f.pop(k, None)
+            f.pop("name")  # people may call it something else by now
+        else:
+            called = lambda *xs: [q for q in m.live(P.S, "project") if m.fold(m.label(q)) in map(m.fold, xs)]
+            twin = called(a.project) if a.project else called(title, name)
+            if twin and a.project:
+                i = twin[0]["id"]
+                f.pop("name")
+                if twin[0]["f"].get("x:Deal"):
+                    raise m.Stop("%s is the project of another deal already, %s" % (m.label(twin[0]), twin[0]["f"]["x:Deal"]))
+            elif twin and not all(q["f"].get("x:Deal") for q in twin):
+                ask.append("'%s' was won, and there is a project called %s that isn't tied to a deal. The same thing? Then: --project \"%s\". If not: --project with another name" % (name, m.label(twin[0]), m.label(twin[0])))
+                continue
+            elif twin:  # another deal of the same name, such as next year's
+                n_ = 2
+                while called("%s %d" % (title, n_)):
+                    n_ += 1
+                f["name"] = "%s %d" % (title, n_)
+            elif a.project:
+                f["name"] = safe(text(a.project, 300))
+        old = P.S.get(i)
+        if put("project", i, f, ""):
+            new += 1
+            say("%s: %s" % ("back, after an undo" if old else "new project", m.label(P.S[i])))
+        else:
+            say("%s: %s%s" % ("tied to" if not p else "has its project", m.label(P.S[i]), "" if m.fold(title) == m.fold(m.label(P.S[i])) else " (the deal is called %s)" % title))
+        if p is None and old is None and safe(name) != name:
+            say("  a sum of money was taken out of its name, because a client can be shown it")
+        client, done, shy = {m.fold(text(y.get("name"))) for y in listed(x.get("people"))} - {""}, 0, []
+        for t in listed(x.get("tasks")):
+            full, tid = text(t.get("title"), 2000), text(t.get("id"), 300)
+            j = hashed("t_", tid or i + "|" + m.fold(full))
+            there = P.S.get(j) or P.came_from(tid)
+            if not full:
+                ask.append("a task of '%s' has no title, so it was left out" % name)
+                continue
+            if there and there["f"].get("deleted") and there["id"] not in off:
+                ask.append("'%s' was deleted here on purpose, so not brought back. To have it back: restore %s" % (m.label(there), there["id"]))
+                continue
+            over = text(t.get("done"), 40)
+            if over and not there:
+                done += 1
+                continue
+            j = there["id"] if there else j
+            if there and j not in was and j in P.S0:  # somebody put it in by hand, and gave this id as its source
+                say("  '%s' is in the plan already" % m.label(there))
+                continue
+            if there and not there["f"].get("deleted") and there["f"].get("project") != i:
+                say("  '%s' is in %s already, and stays there" % (m.label(there), m.label(P.S[there["f"]["project"]]) if there["f"].get("project") in P.S else "no project"))
+            f = {"title": safe(full)}
+            if not there or there["f"].get("deleted"):
+                f["project"] = i
+            if f["title"] != full:
+                f["notes"] = full
+                shy += [] if there else [f["title"]]
+            if tid:
+                f["x:From"] = tid
+            if m.num(t.get("due")) is not None:
+                f["due"] = t["due"]
+            elif text(t.get("due")):
+                f["x:due"] = text(t["due"])
+                ask.append("'%s' has '%s' for a date, which I can't read; kept as text" % (f["title"], text(t["due"], 40)))
+            who = text(t.get("owner"), 100)
+            theirs = who + ", on the client's side"
+            if who and (m.fold(who) in client or there and there["f"].get("x:Owner") == theirs):
+                f["x:Owner"] = theirs
+            elif who and m.fold(who) not in NOBODY:
+                mail = text(x.get("owner_email"), 200) if m.fold(who) == m.fold(text(x.get("owner"))) else ""
+                try:
+                    revive(m, P, [{"owner": who, "email": mail, "_id": j}], off, src)
+                    f["owner"] = P.person("%s <%s>" % (who, mail) if re.match(r"^[^\s<>]+@[^\s<>]+$", mail) else who, make=True)
+                except m.Stop as e:
+                    ask.append("'%s': %s" % (f["title"], e))
+                    f["x:Owner"] = who
+            if close and (m.num(close) > P.today if not there else "start" in was.get(j, ({}, ""))[0]) and not ("due" in f and f["due"] < close):
+                f["start"] = close
+            twin = next((y for y in m.tasks_of(P.S, i) if not there and m.fold(m.label(y)) == m.fold(f["title"])), None)
+            if twin and not twin["f"].get("x:From"):
+                say("  '%s' is in the plan already" % f["title"])
+                continue
+            if over and m.st(there) != "done" and was.get(j, ({}, ""))[0].get("status") != "done":
+                f.update(status="done", done_at=min(over, m.iso(P.today)) if m.num(over) is not None else m.iso(P.today))
+            had = there and there["f"].get("deleted")
+            if put("task", j, f, "  "):
+                fresh += 1
+                g = P.S[j]["f"]
+                say("  %s: %s%s%s%s" % ("task, back after an undo" if had else "new task", m.label(P.S[j]), ", " + (P.owner(P.S[j]) or g.get("x:Owner") or "nobody's yet"), ", promised " + m.nice(m.num(g["due"]), P.today) if g.get("due") else ", no date", ", can start " + m.nice(m.num(g["start"]), P.today) if g.get("start") else ""))
+        if done:
+            say("  left out, done already: %s" % m.many(done, "task"))
+        if shy:
+            say("  sums of money were taken out of task names, because a client can be shown those; the whole text is in the notes: " + "; ".join(shy[:6]))
+        n_ = note(m, P, i, x, maker, d.get("at"), off, text, listed, hashed, src)
+        if n_:
+            say("  a note with %s from %s" % (n_, maker))
+        if text(x.get("owner")):
+            say("  sold by %s. Who runs the project is for you to say" % text(x["owner"], 100))
+        if amount is not None:
+            say("  the amount is not brought in%s" % ("; a sum that somebody mentioned can be in the note, which stays off a page made with view --outside" if n_ else ""))
+        if not P.S[i]["f"].get("due"):
+            hint = ["%s: %s" % (text(k, 60), text(v, 100)) for k, v in (x.get("facts") if isinstance(x.get("facts"), dict) else {}).items() if WHEN.search(str(k)) and text(v)]
+            ask.append("no deadline was given for %s%s. What was promised? Then: set %s due=<the day>" % (m.label(P.S[i]), ", though the deal says " + "; ".join(hint[:4]) if hint else "", i))
+    saved = None if a.dry_run else P.save()
+    print("deals from %s: %s, %s" % (maker, m.many(new, "new project"), m.many(fresh, "new task")))
+    rest = ", ".join("%d %s" % (c, text(k, 30)) for k, c in count.items() if k != "won")
+    if rest:
+        print("  left out, because they aren't won: " + rest)
+    if not won:
+        print("  no deal in it is won")
+    for x in out + ["  " + n for n in P.notes]:
+        print(x)
+    if ask:
+        print("  %s to look at:" % m.many(len(ask), "thing"))
+        for x in ask:
+            print("    " + x)
+    print("nothing new" if not P.new else "NOTHING SAVED: this was a rehearsal" if a.dry_run else "saved %s" % saved)
+
+
+def note(m, P, i, x, maker, at, off, text, listed, hashed, src):
+    """What was sold and to whom, on the project: only what no earlier note from a deal has said. Returns what it holds, in words. The amount is not in it."""
+    head = "From the deal, by "
+    mine = [n for n in P.S.values() if n["k"] == "note" and n["f"].get("on") == i and str(n["f"].get("text", "")).startswith(head)]
+    for n in mine:
+        if n["f"].get("deleted") and n["id"] in off:
+            P.put("note", n["id"], {"deleted": None}, src)
+    said = [m.fold(y) for n in mine for y in n["f"]["text"].split("\n")]
+    known = lambda s, then=" (": any(y == s or y.startswith(s + then) for y in said)
+    because = x.get("because") if isinstance(x.get("because"), dict) else {}
+    lines, held = [], []
+
+    def add(what, rows, one, more=None):
+        rows = [y for y, k in rows if not k]
+        if rows:
+            lines.extend([what + ":"] + rows)
+            held.append(m.many(len(rows), one, more))
+    facts = []
+    for k, v in (x.get("facts") if isinstance(x.get("facts"), dict) else {}).items():
+        if text(k) and text(v):
+            y, b = "- %s: %s" % (text(k, 60), text(v)), because.get("facts." + str(k))
+            b = b if isinstance(b, dict) else {}
+            why = ", ".join(filter(None, ('"%s"' % text(b.get("text"), 300) if text(b.get("text")) else "", text(b.get("who"), 100), text(b.get("source"), 200))))
+            facts.append((y + (" (%s)" % why if why else ""), known(m.fold(y))))
+    add("Facts", facts, "fact")
+    add("People", [(y, known(m.fold(y), ", ")) for y in ("- " + ", ".join(filter(None, (text(p.get("name"), 100), text(p.get("role"), 100)))) for p in listed(x.get("people")) if text(p.get("name")))], "person", "people")
+    log = sorted((e for e in listed(x.get("log")) if text(e.get("text"))), key=lambda e: text(e.get("at")))[-5:]
+    add("What happened last", [("- %s: %s%s" % (" ".join(filter(None, (text(e.get("at"))[:10], text(e.get("kind"), 20)))), text(e["text"]), " (%s)" % text(e["id"], 200) if text(e.get("id")) else ""),
+                        any(y.endswith("(%s)" % m.fold(text(e["id"], 200))) for y in said) if text(e.get("id")) else known(m.fold("- %s: %s" % (" ".join(filter(None, (text(e.get("at"))[:10], text(e.get("kind"), 20)))), text(e["text"])))))
+                       for e in log], "entry of the log", "entries of the log")
+    if not lines:
+        return ""
+    day_ = text(at)[:10] if m.num(text(at)[:10]) is not None else None
+    P.put("note", hashed("n_", i, *lines), dict({"on": i, "text": "\n".join([head + maker + (", " + day_ if day_ else "")] + lines)[:20000], "said_by": maker}, **({"said_at": day_} if day_ else {})), src)
+    return ", ".join(held)
+
+
+def handoff(path):
+    """The file as a dictionary if it is a file of deals, else None."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+        d = json.loads(raw.decode("utf-8-sig")) if raw[:4].lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"") else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("format"), str) and d["format"].strip().lower().startswith("handoff") else None
+
+
 def run(m, P, a):
+    d = handoff(a.file)
+    if d:
+        return deals(m, P, a, d)
     extra = {}
     for x in a.map or ():
         k, eq, v = x.partition("=")
@@ -884,13 +1216,54 @@ def run(m, P, a):
             tell["time"].append(str(v))
             r.setdefault("x:" + k, str(v))
         return d
-    named = {m.fold(r["title"]): r for r in rows if r.get("project")}
-
     common = home_project(rows)
+    keys = {str(r[k]): r for k in ("key2", "key") for r in rows if r.get(k)}
+    called = {}
+    for n, r in enumerate(rows):
+        r["_n"] = n
+        called.setdefault(m.fold(r["title"]), []).append(r)
+    homes = lambda r: several(r, common, rows)
+
+    def ref(x):  # what a link names, without the address Notion adds, or the ".0" of a program that took the number for a measurement
+        x = re.sub(r" \(https?://\S+\)$", "", str(x))
+        return x[:-2] if re.match(r"^\d+\.0$", x) and x not in keys else x
+
+    def up_of(r):
+        """The row this one is a part of, by id or name. Of several with that name, the nearest above: tools write the parts straight under their task."""
+        if "_up" in r or r.get("_under") or not r.get("parent"):
+            return r.get("_under") or r.get("_up")
+        r["_up"], s = None, ref(r["parent"])
+        xs = [x for x in called.get(m.fold(s), []) if x is not r]
+        if s in keys or len(xs) < 2:
+            hit = keys.get(s) or (xs or [None])[0]
+            r["_up"] = hit if hit is not r else None
+            return r["_up"]
+        xs = [x for x in xs if m.fold(ref(x.get("parent") or "")) != m.fold(s)] or xs  # not a part of the same task that has its name
+        xs = [x for x in xs if x.get("_board") == r.get("_board")] or xs
+        above = [x for x in xs if x["_n"] < r["_n"]]
+        if r.get("project"):
+            at = m.fold(board(r))
+            here_ = [x for x in above if m.fold(board(x)) == at] or [x for x in xs if x.get("project") and m.fold(board(x)) == at]
+            hit, sure = (here_ or above or xs)[-1 if here_ and here_[-1]["_n"] < r["_n"] or not here_ and above else 0], len(here_) == 1
+        else:
+            hit, sure = above[-1] if above else xs[0], False
+        x = rows[r["_n"] - 1] if r["_n"] else None
+        for _ in range(50):  # straight under it, or under its other parts?
+            if sure or not x:
+                break
+            sure, x = x is hit, up_of(x) if x["_n"] < r["_n"] else None
+        r["_up"] = hit
+        if not sure:
+            tell["guessed"].append("'%s' under '%s' in %s" % (r["title"], hit["title"], board(hit)))
+        return hit
 
     def board(r, hops=0):  # a subtask often comes without its project; it goes where its parent is
-        up = r.get("_under") or named.get(m.fold(r.get("parent") or ""))
-        return a.project or (r.get("project") and common) or (r.get("project") or "").split(",")[0].strip() or (board(up, hops + 1) if up and up is not r and hops < 9 else None) or r.get("_board") or name
+        if a.project or r.get("project"):
+            return a.project or common or homes(r)[0]
+        up = up_of(r) if hops < 50 else None
+        return board(up, hops + 1) if up else r.get("_board") or name
+    for r in rows:  # from the top, so that the rows above are known
+        up_of(r)
     seen, ids, bad, new, same, changed = {}, {}, [], 0, 0, 0
     for r in rows:  # ids first, so links can point forward
         key = str(r.get("key") or "")
@@ -903,6 +1276,7 @@ def run(m, P, a):
     src = "import " + os.path.basename(a.file)
     was, by = brought(P), {}  # what earlier imports wrote, to tell a change in the file from a change made here
     here = {r["_id"] for r in rows}
+    off, back, left = m.unmade(P.events), [], []  # in the bin because an import was undone: they may come in again
     for i, (f, where) in was.items():
         if i not in here and i in P.S and P.S[i]["k"] == "task":
             by.setdefault(m.fold(f.get("title") or ""), []).append((i, where))
@@ -914,7 +1288,6 @@ def run(m, P, a):
             if xs[0][1] == src or p and m.fold(m.label(p)) == m.fold(board(new_[0])):
                 new_[0]["_id"] = xs[0][0]
                 lost.discard(xs[0][0])
-    keys = {str(r[k]): r for k in ("key2", "key") for r in rows if r.get(k)}
     lines = {str(r["_line"]): r for r in rows if r.get("_line")} if not any(r.get("key") for r in rows) else {}
     wbs, odd_links, levels = {}, [], []
     for r in rows:
@@ -929,11 +1302,20 @@ def run(m, P, a):
             if levels:
                 r["_under"] = levels[-1]
             levels.append(r)
+    if any(r.get("_in") for r in rows) and not any(r.get(k) for r in rows for k in ("level", "parent", "_under", "_num", "key2")):  # parts shown by setting them in
+        n, levels = 0, []
+        for r in rows:
+            levels = [x for x in levels if x["_in"] < r["_in"] and x.get("_board") == r.get("_board") and x.get("_group") == r.get("_group")] if r.get("_in") else []
+            if levels:
+                r["_under"], n = levels[-1], n + 1
+            r["_in"] = r.get("_in") or 0
+            levels.append(r)
+        if n:
+            tell["set_in"].append(m.many(n, "row"))
 
     def look(s, near):
         """A task named in a link: by key, or by title, nearest first (same project)."""
-        s = re.sub(r" \(https?://\S+\)$", "", str(s))  # Notion adds the address
-        s = s[:-2] if re.match(r"^\d+\.0$", s) and s not in keys else s  # a program took the number for a measurement
+        s = ref(s)
         if str(s) in keys:
             return keys[str(s)]
         xs = [x for x in ids.get(m.fold(s), []) if x is not near]
@@ -964,6 +1346,7 @@ def run(m, P, a):
                     near.setdefault("x:" + near.get("_h", {}).get("after", "Waits for"), str(s)[:5000])
                 i += 1
         return out
+    revive(m, P, rows, off, src)
     theirs = own_statuses(m, P, a, rows)
     pcs = [str(r["percent"]) for r in rows if r.get("percent")]
     parts_of_one = bool(pcs) and all(re.match(r"^[01](?:[.,]\d+)?$", x) for x in pcs)  # 0.5 for 50%, as Excel saves it
@@ -985,10 +1368,23 @@ def run(m, P, a):
             if x and x["_id"] in needs.get(r["_id"], {}):
                 needs[r["_id"]][x["_id"]] = m.gap_stored(m_["head"], m_["sign"], int(m_["n"] or 0), "calendar" in (m_["cal"] or ""))
     for r in rows:
-        b = board(r)
+        b, old = board(r), P.S.get(r["_id"])
+        if old and old["f"].get("deleted") and r["_id"] not in off:  # somebody deleted it
+            left.append(r["_id"])
+            same += 1
+            continue
+        in_ = homes(r) if r.get("project") or r.get("_homes") else []
+        if len(in_) > 1:
+            at = P.S.get(old["f"].get("project")) if old else None
+            if at and not at["f"].get("deleted") and m.fold(m.label(at)) != m.fold(b) and m.fold(m.label(at)) in map(m.fold, in_):  # it came in with another of its projects, and stays there
+                b, r["_stays"] = m.label(at), True
+            tell["several"].append("'%s' in %s (there also in %s)" % (r["title"], b, ", ".join(x for x in in_ if m.fold(x) != m.fold(b))))
         if m.fold(b) not in projects:
             projects[m.fold(b)] = i = "pr_" + hashlib.sha256(m.fold(b).encode()).hexdigest()[:12]
-            P.put("project", i, {"name": b[:300]}, src)
+            if i not in P.S:
+                P.put("project", i, {"name": b[:300]}, src)
+            elif P.S[i]["f"].get("deleted"):
+                P.put("project", i, {"name": b[:300], "deleted": None}, src)
             made.append(b)
         x_ = lambda k, v: f.setdefault("x:" + k, m.CONTROL.sub("", str(v))[:5000])  # what has no field is kept as text
         f = {"title": r["title"][:2000], "project": projects[m.fold(b)]}
@@ -1088,7 +1484,7 @@ def run(m, P, a):
             x_(r["_h"]["wbs"], r["wbs"])
         if r.get("notes"):
             f["notes"] = m.CONTROL.sub("", str(r["notes"]))[:20000]
-        up = r.get("_under") or (look(r["parent"], r) if r.get("parent") else None) or (wbs.get((board(r), r["_num"].rpartition(".")[0])) if r.get("_num") else None)
+        up = up_of(r) or (wbs.get((board(r), r["_num"].rpartition(".")[0])) if r.get("_num") else None)
         if r.get("parent") and not up:
             bad.append("'%s' is part of '%s', which isn't in the file" % (r["title"], str(r["parent"])[:60]))
         if up and up["_id"] != r["_id"]:
@@ -1096,21 +1492,25 @@ def run(m, P, a):
         if needs.get(r["_id"]):
             f["after"] = [x for x in needs[r["_id"]] if x != r["_id"]]
             f.update({"gap:" + x: needs[r["_id"]][x] for x in f["after"] if needs[r["_id"]][x]})
-        if r.get("project") and "," in str(r["project"]) and str(r["project"]).strip() != b:
-            f["x:Projects"] = str(r["project"])[:300]
+        if len(in_) > 1:
+            f["x:Projects"] = str(r.get("project") or ", ".join(in_))[:300]
         f.update({k: str(v)[:5000] for k, v in r.items() if k.startswith("x:") and v})
         f = {k: v for k, v in f.items() if v not in (None, [], "")}
         if r["_id"] not in P.S:
             P.put("task", r["_id"], f, src)
             new += 1
             continue
-        same += 1
-        now, then = P.S[r["_id"]]["f"], was.get(r["_id"], ({}, ""))[0]
+        now, then, moved = P.S[r["_id"]]["f"], was.get(r["_id"], ({}, ""))[0], {}
         if now.get("deleted"):
-            continue
+            moved["deleted"] = None
+            back.append(r["_id"])
+            new += 1
+        else:
+            same += 1
+        if r.get("_stays"):
+            f["section"] = now.get("section")
         if "done_at" in f and not finished and then.get("status") == "done":  # the day we took for it the first time
             f["done_at"] = then.get("done_at")
-        moved = {}
         for k in list(dict.fromkeys(list(f) + list(then))):
             if f.get(k) == then.get(k) or f.get(k) == now.get(k):
                 continue
@@ -1120,11 +1520,14 @@ def run(m, P, a):
                 bad.append("'%s': %s was changed here and in the file; left as it is here (the file says %s)" % (r["title"], k, str(m.label(P.S[f[k]]) if f.get(k) in P.S else f.get(k) or "nothing")[:80]) if not isinstance(f.get(k), list) else "'%s': what it waits for was changed here and in the file; left as it is here" % r["title"])
         if moved:
             P.put("task", r["_id"], moved, src)
-            changed += 1
+            changed += r["_id"] not in back[-1:]
     noted = 0
     for u in says:
         i = "n_" + hashlib.sha256((u.get("post id") or u["item id"] + u["update content"]).encode()).hexdigest()[:12]
-        if u["item id"] in keys and i not in P.S:
+        if i in off and P.S[i]["f"].get("deleted"):
+            P.put("note", i, {"deleted": None}, src)
+            noted += 1
+        elif u["item id"] in keys and i not in P.S and not P.S[keys[u["item id"]]["_id"]]["f"].get("deleted"):
             made_on = day(u.get("created at"), dmy)
             P.put("note", i, {"on": keys[u["item id"]]["_id"], "text": u["update content"][:20000], **({"said_by": u["user"][:200]} if u.get("user") else {}), **({"said_at": made_on} if made_on else {})}, src)
             noted += 1
@@ -1146,14 +1549,20 @@ def run(m, P, a):
             bad.append("'%s' is in a circle; its %s left out" % (m.label(t), "links" if cut == "after" else "place under another task"))
     bad += odd_links
     F, came = m.forecast(P.S, P.today), {r["_id"] for r in rows}
-    print("%s: %s brought in%s%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else "", ", %d of them changed in the file and updated" % changed if changed else ""))
+    saved = None if a.dry_run else P.save()  # before the first word of it: whoever reads this may stop listening
+    print("%s: %s brought in%s%s%s" % (kind, m.many(new, "task"), ", with %s" % m.many(noted, "comment") if noted else "", ", %d already here" % same if same else "", ", %d of them changed in the file and updated" % changed if changed else "") + (", %d of them deleted here and left deleted" % len(left) if left else ""))
+    if back:
+        print("  %s back: an import that brought %s in was undone. What was written on them since is still there" % (m.many(len(back), "task is", "tasks are"), "it" if len(back) == 1 else "them"))
+    if left:
+        gone_ = [p for p in dict.fromkeys(P.S[i]["f"].get("project") for i in left) if p in P.S and P.S[p]["f"].get("deleted")]
+        print("  %s deleted here on purpose, so not brought back: %s. To have one back: restore \"%s\"" % (m.many(len(left), "task was", "tasks were"), shown([m.label(P.S[i]) for i in left]), m.label(P.S[gone_[0]]) if gone_ else m.label(P.S[left[0]])) + (", which brings back the project with its tasks" if gone_ else ""))
     if lost:
         print("  %s from an earlier copy of this file, not in it now, left as they are: %s" % (m.many(len(lost), "task"), shown(sorted(m.label(P.S[i]) for i in lost))))
     for k in dict.fromkeys(tell["title"]):
         print("  no column is called a name, so the task names came from '%s'. If that's wrong: undo, then --map \"Its header=title\"" % (k if k.startswith("column ") else m.fold(k)))
     if tell["read"]:
         print("  read %s. If that's wrong: undo, then --map \"Its header=x:Its header\" keeps one as text" % ", ".join("'%s' as %s" % (" ".join(h.split()), "its number" if k == "key" else k) for h, k in dict.fromkeys(tell["read"])))
-    for k, say in (("wall", "one column per status was read as a board: %s"), ("headings", "rows read as headings, not as tasks: %s"), ("lone", "rows with only a name, brought in as tasks: %s"), ("down", "blank cells under '%s' were read as the one above"), ("bare", "a column with no header is kept as text: %s"),
+    for k, say in (("wall", "one column per status was read as a board: %s"), ("set_in", "set in from the left, so read as parts of the task above: %s. If that's wrong: undo, and take the indents out in the file"), ("guessed", "several tasks have the name of the one these belong to, so each went under the nearest one above it. Check them, or import one file per project: %s"), ("several", "tasks in several projects there. Here a task has one, so each came in once, with the others as text: %s"), ("headings", "rows read as headings, not as tasks: %s"), ("lone", "rows with only a name, brought in as tasks: %s"), ("down", "blank cells under '%s' were read as the one above"), ("bare", "a column with no header is kept as text: %s"),
                    ("totals", "left out, a row of totals: %s"), ("nameless", "left out, rows with no name: %s"), ("above", "above the table, not brought in: %s"), ("sheets", "sheets left out: %s"), ("bars", "%s"), ("errors", "cells that hold an Excel error, left out: %s"),
                    ("unworked", "formulas that have not been worked out, left blank: %s. Open the file in Excel, save it, and import that"), ("nobody", "names no one person, so nobody owns it and it is kept as text: %s"), ("pairs", "'%s' was read as two people. If it is a last and a first name, undo, and turn them round in the file"), ("ended", "read as done: %s. If work is left after that: undo, then --kind \"Its status=doing\""), ("closed", "counted as done, because there is no work left: %s"),
                    ("bare_days", "plain numbers under '%s' were read as days of work. If they are points or hours: --map \"Its header=x:Points\" or =hours")):
@@ -1197,4 +1606,4 @@ def run(m, P, a):
             print("    " + b)
         if len(bad) > 15:
             print("    and %d more" % (len(bad) - 15))
-    print("NOTHING SAVED: this was a rehearsal" if a.dry_run else "saved %s" % P.save() if P.new else "nothing new")
+    print("NOTHING SAVED: this was a rehearsal" if a.dry_run else "saved %s" % saved if saved else "nothing new")
