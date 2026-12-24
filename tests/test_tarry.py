@@ -311,7 +311,7 @@ class Moving(Base):
         self.batch({"do": "project", "as": "p", "set": {"name": "Shop", "due": "2027-01-15"}}, {"do": "task", "as": "c", "set": {"title": "Checkout", "project": "$p", "due": "2027-01-20"}}, {"do": "task", "set": {"title": "Launch", "project": "$p", "days": 0, "due": "2027-01-15", "after": ["$c"]}})
         out = self.ok("why", "Shop")
         self.assertIn("Launch finishes Wed Jan 20 because", out)
-        self.assertIn("'Checkout' sits at its promised date but could be done sooner", out)
+        self.assertIn("'Checkout' is put on its promised date but could be done sooner", out)
 
     def test_someone_leaves(self):
         self.site()
