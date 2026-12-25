@@ -56,7 +56,7 @@ The other steps in a batch: `{"do":"set","ref":"Build","set":{"days":10}}`, `{"d
 | "Tom is leaving, last day 8 January" | `set Tom gone=2027-01-08`. It names what is still his after that day. The forecast assumes someone takes over at the same pace, so ask who, and add handover time if there is any |
 | "We promised the client 5 March" | `due=2027-03-05` on the task or project it is about |
 | "Tom and Lena are doing it" / "Sam helps half days" | `owner="Tom; Lena"`: the first one named owns it. `with="Lena; Sam 50%"` says who helps; `with+=` and `with-=` add and remove. The size stays the owner's working days, so help doesn't shorten it: ask, and set a new `days` if it does |
-| "Every Monday" | `every=weekly due=monday`. `done` makes the next one, which waits for the next one of what this waited for. "That was the last one": `set "<task>" every=` while it is open; after `done`, delete the next one, whose id it prints |
+| "Every Monday" | `every=weekly due=monday`. "Until we open", "six times": `ends=2027-03-12`, `ends="6 times"` (this one is the first); not `until`, which is for waiting. It stays that day if the opening moves, and it says so. `done` makes the next one, which waits for the next one of what this waited for. "That was the last one": `set "<task>" every=` while it is open; after `done`, delete the next one, whose id it prints |
 | "Three weeks later than planned" | `due+=3w`, `start+=2d`: from the old date. `3w` lands on the same weekday, `2d` is working days. `due=+21d` counts from today |
 | "Two more days on it" | `days+=2`. It adds to what is left as well |
 | "We don't work Fridays" / a holiday | `set plan week=mon,tue,wed,thu` / `set plan holidays+=2027-01-01` / closed for a while: `holidays+="2026-12-24 to 2027-01-03"` |

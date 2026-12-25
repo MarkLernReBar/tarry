@@ -53,6 +53,6 @@ Tell them to run both side by side for a week before cancelling, and to keep the
 
 ## Out
 
-`T export --out plan.xlsx` writes an Excel file of every task, with status, size, forecast and comments, for someone who doesn't use this. `--out plan.csv` has the same with Asana's column names, for other tools. The folder itself is plain text and stays theirs.
+`T export --out plan.xlsx` writes an Excel file of every task, with status, size, forecast and comments, for someone who doesn't use this. `--out plan.csv` has the same with Asana's column names, for other tools. `T export "<project>" --out ...` writes one project. The folder itself is plain text and stays theirs.
 
 Brought into an empty plan, that file gives the same tasks: links and gaps, helpers, statuses, repeats, parts, waiting. It holds tasks only: a project's own promise, owner and notes, and people's time off, stay in the folder. Comments come back as text. Brought back into the plan it came from it adds no doubles and overwrites nothing: it lists what differs, and new rows come in as tasks. Ask which of the differences to write.

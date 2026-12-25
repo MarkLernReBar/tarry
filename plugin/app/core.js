@@ -10,7 +10,7 @@
     project: { name: 's', goal: 's', due: 'd', owner: 'id', status: ['active', 'paused', 'done'] },
     task: {
       title: 's', project: 'id', section: 's', status: STATUS, owner: 'id', start: 'd', due: 'd', days: 'n', lead: 'n', left: 'n', left_at: 'd', after: 'ids', parent: 'id',
-      prio: ['high', 'low'], every: 'every', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's', word: 'id', with: 'crew'
+      prio: ['high', 'low'], every: 'every', ends: 'd', done_at: 'd', begun: 'd', until: 'd', waiting_on: 's', notes: 's', word: 'id', with: 'crew'
     },
     note: { on: 'id', text: 's', said_by: 's', said_at: 'd' }
   }
@@ -575,6 +575,7 @@
     }
     return day
   }
+  const pace = (v) => { const n = parseInt(v, 10), u = { d: 'day', w: 'week', m: 'month' }[v.slice(-1)]; return 'every ' + (n === 1 ? u : n + ' ' + u + 's') }
   function nextDate(every, due, today, on) {
     const n = parseInt(every, 10), u = every.slice(-1), first = due === null ? today : due
     const a = new Date(first * 864e5), y = a.getUTCFullYear(), m0 = a.getUTCMonth(), day = on || a.getUTCDate()
@@ -667,6 +668,9 @@
         f.with = xs.length ? xs : null
       }
       if (k === 'task') {
+        if (f.every && f.until && !own(f, 'status') && !own(f, 'waiting_on')) throw new Stop('until is how long it waits. The last day it can come back is ends')
+        if (f.ends && !(own(f, 'every') ? f.every : old.every)) throw new Stop('ends goes with something that repeats')
+        if (own(f, 'every') && !f.every && old.ends) f.ends = null
         if ((f.waiting_on || f.until) && !own(f, 'status')) f.status = 'waiting'
         if (f.begun && num(f.begun) > today) throw new Stop(f.begun + ' hasn\'t come yet, so it can\'t have begun then')
         if (f.begun && !own(f, 'status') && (old.status || 'todo') === 'todo') f.status = 'doing'
@@ -720,13 +724,13 @@
         if (own(f, NAME[x.k]) && f[NAME[x.k]] === null) throw new Stop('It needs a name')
         if (Object.keys(f).length) put(x.k, id, f)
         const y = S.get(id)
-        if (x.k === 'task' && f.status === 'done' && was !== 'done' && y.f.every) {
+        if (x.k === 'task' && y.f.every && st(y) === 'done' && ((f.status === 'done' && was !== 'done') || (was === 'done' && (f.ends || f.every)))) { // done, or it was over and now goes on
           const [base, n] = turn(id), i = base + '~' + (n + 1)
-          const old = S.get(i)
-          if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
+          const old = S.get(i), due = nextDate(y.f.every, num(y.f.due), today, monthDay(S, y))
+          if (y.f.ends && due > num(y.f.ends)) { /* that was the last one */ } else if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
             if (old) for (const n of Object.keys(old.f)) g[n] = null
-            for (const n of Object.keys(y.f)) if (n.startsWith('x:') || ['title', 'project', 'section', 'owner', 'with', 'days', 'lead', 'every', 'notes', 'prio', 'parent'].includes(n)) g[n] = y.f[n]
+            for (const n of Object.keys(y.f)) if (n.startsWith('x:') || ['title', 'project', 'section', 'owner', 'with', 'days', 'lead', 'every', 'ends', 'notes', 'prio', 'parent'].includes(n)) g[n] = y.f[n]
             const links = new Map()
             for (const d of y.f.after || []) {
               const x = S.get(d), [root, m] = turn(d)
@@ -736,7 +740,7 @@
             }
             for (const [d, v] of links) if (v) g['gap:' + d] = v
             if (links.size) g.after = [...links.keys()]
-            put('task', i, { ...g, due: iso(nextDate(y.f.every, num(y.f.due), today, monthDay(S, y))) })
+            put('task', i, { ...g, due: iso(due) })
             if (loop(S, i)) put('task', i, { after: null })
           }
         }
@@ -782,7 +786,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, knot, circle, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, knot, circle, pace, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

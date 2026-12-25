@@ -161,14 +161,14 @@ class Changes(unittest.TestCase):
         for _ in range(500):
             ids, base, steps, seq, txs, day = ["t_%d" % i for i in range(5)], [], [], [], [], T.num("2027-01-25")
             for n, (k, i, f) in enumerate([("person", "p_1", {"name": "A"}), ("project", "pr_1", {"name": "X", "due": "2027-03-01"})] + [
-                    ("task", i, {"title": i, "project": "pr_1", "days": R.choice([1, 2, 5]), **({"every": R.choice(["1m", "1w", "2d"]), "due": R.choice(["2027-01-31", "2027-01-30", "2027-02-28"])} if R.random() < .4 else {})}) for i in ids]):
+                    ("task", i, {"title": i, "project": "pr_1", "days": R.choice([1, 2, 5]), **({"every": R.choice(["1m", "1w", "2d"]), "due": R.choice(["2027-01-31", "2027-01-30", "2027-02-28"]), **({"ends": R.choice(["2027-02-14", "2027-03-31"])} if R.random() < .5 else {})} if R.random() < .4 else {})}) for i in ids]):
                 base.append({"t": "2026-01-01T00:00:00.%06dZ" % n, "w": "a", "tx": "b%d" % n, "n": 0, "k": k, "id": i, "f": f})
             events = list(base)
             for _ in range(R.randrange(3, 14)):
                 day += R.choice([0, 0, 1, 5, 20])
                 d, i, r, done = lambda a=-20, b=20: T.iso(day + R.randrange(a, b)), R.choice(ids), R.random(), True
                 f = R.choice([{"status": R.choice(T.STATUS)}, {"waiting_on": "x", "until": d()}, {"until": d()}, {"left": R.choice([1, 2.5])}, {"start": d()}, {"due": d()}, {"after": [R.choice(ids)]}, {"after": None}, {"parent": R.choice(ids)}, {"parent": None},
-                              {"done_at": d(-9, 2)}, {"days": None}, {"owner": "p_1"}, {"left": None}, {"status": "doing", "start": d()}, {"status": "done", "done_at": d(-9, 2)}])
+                              {"done_at": d(-9, 2)}, {"days": None}, {"owner": "p_1"}, {"ends": d(-5, 60)}, {"every": R.choice(["1w", "1m", None])}, {"every": "1w", "ends": d(0, 30)}, {"every": "1w", "until": d()}, {"left": None}, {"status": "doing", "start": d()}, {"status": "done", "done_at": d(-9, 2)}])
                 s = {"do": "undo", "n": R.randrange(50)} if r < .25 else {"do": "done", "ref": i} if r < .45 else {"do": "delete", "ref": i} if r < .5 else {"do": "set", "ref": i, "set": f}
                 steps.append([day, s])
                 P = Memory(events, day)

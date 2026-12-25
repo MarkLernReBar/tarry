@@ -1,7 +1,7 @@
 {
   "name": "tarry",
   "displayName": "Tarry",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Project plans that work out their own dates. Say what changed, and see what else moves and which promises break. A live timeline, board and workload for your team. Moves in from Asana, monday.com, Trello, Jira, ClickUp and more. No seats. Free.",
   "author": { "name": "Mark Lerner" },
   "license": "MIT",

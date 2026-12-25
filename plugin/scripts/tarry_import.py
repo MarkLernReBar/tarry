@@ -251,7 +251,7 @@ def columns(m, extra, heads, body, tell):
 
 OURS = {"task id": "key", "name": "title", "section/column": "section", "status": "status", "assignee": "owner", "assignee email": "email", "start date": "start", "due date": "due", "completed at": "done_at", "days": "days", "calendar days": "lead",
         "forecast start": "skip", "forecast finish": "skip", "projects": "project", "parent task": "parent", "blocked by (dependencies)": "after", "priority": "prio", "notes": "notes", "blocked by with gaps": "gaps", "helpers": "with", "status kind": "kind",
-        "repeats": "=every", "waiting on": "=waiting_on", "waiting until": "=until", "began": "=begun", "days left": "=left", "left as of": "=left_at", "parent id": "_pid", "blocked by ids": "_aids"}  # the columns `export` writes. Any other is a field of the team's own
+        "repeats": "=every", "repeats until": "=ends", "waiting on": "=waiting_on", "waiting until": "=until", "began": "=begun", "days left": "=left", "left as of": "=left_at", "parent id": "_pid", "blocked by ids": "_aids"}  # the columns `export` writes. Any other is a field of the team's own
 
 
 def our_columns(m, extra, heads, body):

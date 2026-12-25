@@ -25,6 +25,7 @@ Asana and monday.com can shift linked dates. Tarry works them out. Here a due da
 - **One live page for the team.** Today's list, a timeline you drag, by mouse, finger or keys, a board, workload, and a box to say what changed. It works on a phone, and everyone sees changes as they happen.
 - **More than one person on a task.** One owner, and helpers with a share of their day. Their work counts in the workload.
 - **Your words.** Your own statuses, each with a column. Links with days between, or an overlap.
+- **Repeats that know when to stop.** "Every Monday until we open", or "six times". No reminders left over from a project that ended.
 - **Remembers who changed what.** Every task has its history, and anything can be undone.
 - **Moves in.** Asana, monday.com, Trello, Jira, ClickUp, Notion, Smartsheet, Microsoft Planner and Project, or any spreadsheet. And out again, as an Excel file, CSV or plain text.
 
