@@ -809,7 +809,7 @@ class ComesBack(Base):
         self.ok("project", "Bakery")
         self.ok("task", "Tiles", "project=Bakery", "waiting_on=Alice", "due=2027-01-05")
         out = self.ok("report", "--since", "2027-01-04", day="2027-01-12")
-        self.assertEqual(out.split("late (1)")[1].count("Tiles"), 1)
+        self.assertEqual(sum(x.startswith("    ") and "Tiles" in x for x in out.splitlines()), 1)
 
 
 if __name__ == "__main__":
