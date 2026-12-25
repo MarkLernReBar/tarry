@@ -1644,6 +1644,8 @@ def run(m, P, a):
             told = {x.partition("=")[2].strip() for x in a.map or ()}
             tell["text"] += [k[2:].rstrip(" +") for k, v in r.items() if k[:2] == "x:" and v and k not in told and k[2:].rstrip(" +") not in tell["text"]]
         for k, v in r.items():  # what our own export has a column for
+            if k == "=ends" and not r.get("=every"):  # a last day says nothing of what doesn't come back
+                continue
             if k[:1] == "=":
                 try:
                     f[k[1:]] = P.value("task", k[1:], v)

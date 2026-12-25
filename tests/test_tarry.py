@@ -764,10 +764,10 @@ class ComesBack(Base):
         self.ok("project", "Bakery", "due=2027-03-12")
         self.ok("task", "Opening", "project=Bakery", "days=0", "due=2027-03-12")
         self.ok("task", "Site check", "project=Bakery", "every=weekly", "due=2027-01-04", "ends=2027-03-12")
-        self.assertIn("still comes back only until Fri Mar 12", self.ok("move", "Bakery", "+2w", "--promises"))
+        self.assertIn("still comes back until Fri Mar 12", self.ok("move", "Bakery", "+2w", "--promises"))
         self.ok("undo")
         out = self.ok("batch", stdin=json.dumps([{"do": "set", "ref": x, "set": {"due+" if x != "Site check" else "ends+": "2w"}} for x in ("Bakery", "Opening", "Site check")]))
-        self.assertNotIn("still comes back only", out)
+        self.assertNotIn("still comes back", out)
 
     def test_past_the_promise(self):
         self.ok("project", "Bakery", "due=2027-01-08")
@@ -777,7 +777,7 @@ class ComesBack(Base):
     def test_out_and_in_and_again(self):
         self.ok("project", "Bakery", "due=2027-03-12")
         self.ok("task", "Site check", "project=Bakery", "every=weekly", "due=2027-01-04", "ends=2027-03-12")
-        self.assertIn("comes back every week, until Fri Mar 12", self.ok("get", "Site check"))
+        self.assertIn("every week until Fri Mar 12", self.ok("get", "Site check"))
         p, d = os.path.join(self.tmp.name, "e.csv"), os.path.join(self.tmp.name, "two")
         self.ok("export", "--out", p)
         self.ok("init", "--name", "Two", d=d)
@@ -789,8 +789,8 @@ class ComesBack(Base):
 
     def test_a_promise_on_a_day_nobody_works(self):
         self.ok("project", "Bakery", "due=2027-03-26")
-        self.assertIn("'Bakery' on Fri Mar 26, a holiday", self.ok("set", "plan", "holidays+=2027-03-26"))
-        self.assertIn("'Party' on Sat Mar 13.", self.ok("task", "Party", "project=Bakery", "due=2027-03-13"))
+        self.assertIn("'Bakery', Fri Mar 26, a holiday", self.ok("set", "plan", "holidays+=2027-03-26"))
+        self.assertIn("'Party', Sat Mar 13.", self.ok("task", "Party", "project=Bakery", "due=2027-03-13"))
         self.assertNotIn("nobody works", self.ok("set", "Party", "owner=Tom"))
         self.assertNotIn("nobody works", self.ok("task", "Paint", "project=Bakery", "due=2027-03-12"))
 
@@ -810,6 +810,59 @@ class ComesBack(Base):
         self.ok("task", "Tiles", "project=Bakery", "waiting_on=Alice", "due=2027-01-05")
         out = self.ok("report", "--since", "2027-01-04", day="2027-01-12")
         self.assertEqual(sum(x.startswith("    ") and "Tiles" in x for x in out.splitlines()), 1)
+
+    def test_counts_that_change_say_so(self):
+        self.ok("project", "Show", "due=2027-02-12")
+        self.assertIn("5 more after this one", self.ok("task", "Fitting", "project=Show", "every=weekly", "due=2027-01-07", "ends=6 times"))
+        self.assertIn("4 more after this one", self.ok("set", "Fitting", "due+=1w"))
+        self.assertIn("2 more after this one", self.ok("set", "Fitting", "every=2w"))
+        self.assertIn("Show is promised", self.ok("set", "Fitting", "ends=2027-06-30"))
+        self.ok("task", "Clips", "every=daily", "due=2027-01-04", "ends=2027-01-08")
+        self.assertIn("3 more after this one", self.ok("set", "Clips", "ends=2027-01-11", day="2027-01-08"))
+        self.assertIn("past the year 2199", self.no("task", "Forever", "every=99m", "due=2027-01-08", "ends=999 times"))
+
+    def test_two_at_once_and_going_on(self):
+        self.ok("task", "Site check", "every=weekly", "due=2027-01-04", "ends=2027-01-04")
+        self.ok("done", "Site check")
+        first = T.live(T.Plan(self.d).S, "task")[0]["id"]
+        b = T.Plan(self.d, today=DAY)  # somebody else's later day, written before they saw it was done
+        b.put("task", first, {"ends": "2027-01-18"})
+        b.save()
+        self.assertIn("due Mon Jan 11", self.ok("set", first, "ends=2027-01-18"))
+        self.assertIn("The latest is %s~2" % first, self.ok("set", first, "ends=2027-01-25"))
+        self.assertIn("is still there as well", self.ok("set", first, "status=todo"))
+
+    def test_taken_up_again_today_is_not_too_late(self):
+        self.ok("task", "Clips", "every=weekly", "due=2027-01-05", "ends=2027-01-05")
+        self.ok("done", "Clips", day="2027-01-05")
+        i = T.live(T.Plan(self.d).S, "task")[0]["id"]
+        self.assertIn("due today", self.ok("set", i, "ends=2027-01-31", day="2027-01-12"))
+
+    def test_a_copy_has_as_many(self):
+        self.ok("project", "Show", "due=2027-03-12")
+        self.ok("task", "Fitting", "project=Show", "every=weekly", "due=2027-01-06", "ends=6 times")
+        self.ok("task", "Rent", "project=Show", "every=monthly", "due=2027-01-31", "ends=3 times")
+        self.ok("task", "Rehearse", "project=Show", "every=weekly", "due=2027-01-05", "ends=2027-01-19")
+        self.ok("done", "Rehearse")
+        self.ok("set", "Rehearse", "ends=2027-03-12")
+        self.ok("copy", "Show", "Next", "--due", "2027-04-08")
+        P = T.Plan(self.d, today=DAY)
+        got = {t["f"]["title"]: t for t in T.tasks_of(P.S, P.find("Next", ("project",))["id"])}
+        self.assertEqual([T.rounds(P.S, got[x], 0)[0] for x in ("Fitting", "Rent")], [5, 2])
+        self.assertEqual(got["Rehearse"]["f"]["ends"], "2027-04-08")
+
+    def test_nothing_noisy(self):
+        self.ok("task", "Water plants", "every=weekly", "due=2027-01-04", "ends=2027-03-12")
+        self.ok("task", "Pay tax", "due=2027-03-12")
+        self.assertNotIn("still comes back", self.ok("set", "Pay tax", "due=2027-03-15"))
+        self.ok("task", "Backup", "every=daily", "due=2027-01-08")
+        self.assertNotIn("nobody works", self.ok("done", "Backup", day="2027-01-08"))
+
+    def test_the_report_keeps_who_is_waited_for(self):
+        self.ok("project", "Shop")
+        for n in range(24):
+            self.ok("task", "Task %d" % n, "project=Shop", "due=2027-01-05", *(["waiting_on=Al"] if n > 21 else []))
+        self.assertEqual(self.ok("report", "--since", "2027-01-04", day="2027-01-20").count("waiting on Al"), 2)
 
 
 if __name__ == "__main__":

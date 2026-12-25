@@ -575,6 +575,18 @@
     }
     return day
   }
+  /* The latest time round after this one, if there is one. */
+  function later(S, i) {
+    const [base, n] = turn(i)
+    return live(S, 'task').reduce((best, y) => { const [b, m] = turn(y.id); return b === base && m > n && (!best || m > turn(best.id)[1]) ? y : best }, null)
+  }
+  /* How many more times something that repeats comes back after this one, if it is done today, and the day of the last. */
+  function rounds(S, t, today) {
+    const day = monthDay(S, t), end = num(t.f.ends)
+    let n = 0, last = num(t.f.due), d = last
+    for (; n < 5000; n++, last = d) if ((d = nextDate(t.f.every, d, n ? d : today, day)) > end) break
+    return [n, last]
+  }
   const pace = (v) => { const n = parseInt(v, 10), u = { d: 'day', w: 'week', m: 'month' }[v.slice(-1)]; return 'every ' + (n === 1 ? u : n + ' ' + u + 's') }
   function nextDate(every, due, today, on) {
     const n = parseInt(every, 10), u = every.slice(-1), first = due === null ? today : due
@@ -670,7 +682,7 @@
       if (k === 'task') {
         if (f.every && f.until && !own(f, 'status') && !own(f, 'waiting_on')) throw new Stop('until is how long it waits. The last day it can come back is ends')
         if (f.ends && !(own(f, 'every') ? f.every : old.every)) throw new Stop('ends goes with something that repeats')
-        if (own(f, 'every') && !f.every && old.ends) f.ends = null
+        if (own(f, 'every') && old.ends && !own(f, 'ends') && !(f.every && old.every)) f.ends = null
         if ((f.waiting_on || f.until) && !own(f, 'status')) f.status = 'waiting'
         if (f.begun && num(f.begun) > today) throw new Stop(f.begun + ' hasn\'t come yet, so it can\'t have begun then')
         if (f.begun && !own(f, 'status') && (old.status || 'todo') === 'todo') f.status = 'doing'
@@ -724,9 +736,9 @@
         if (own(f, NAME[x.k]) && f[NAME[x.k]] === null) throw new Stop('It needs a name')
         if (Object.keys(f).length) put(x.k, id, f)
         const y = S.get(id)
-        if (x.k === 'task' && y.f.every && st(y) === 'done' && ((f.status === 'done' && was !== 'done') || (was === 'done' && (f.ends || f.every)))) { // done, or it was over and now goes on
+        if (x.k === 'task' && y.f.every && st(y) === 'done' && (was !== 'done' || (op.do === 'set' && op.set && (op.set.ends || op.set.every) && !later(S, id)))) { // done, or it was over and now goes on
           const [base, n] = turn(id), i = base + '~' + (n + 1)
-          const old = S.get(i), due = nextDate(y.f.every, num(y.f.due), today, monthDay(S, y))
+          const old = S.get(i), due = nextDate(y.f.every, num(y.f.due), today - (was === 'done' ? 1 : 0), monthDay(S, y))
           if (y.f.ends && due > num(y.f.ends)) { /* that was the last one */ } else if (!old || old.f.deleted) { // deleted: this one was finished before and that was undone
             const g = {}
             if (old) for (const n of Object.keys(old.f)) g[n] = null
@@ -786,7 +798,7 @@
     return { tx: nx, events: made }
   }
 
-  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, knot, circle, pace, nextDate, change, undo }
+  const api = { gapShort, gapSays, gapRead, linksOf, stamp, STATUS, FIELDS, Stop, State, tasksOf, partsOf, num, iso, sound, replay, live, label, st, stages, stage, word, person, calendar, forecast, projectEnd, kept, promise, spare, chain, paused, ripple, helpers, onIt, shares, undated, anytime, absent, loads, downstream, brief, loop, knot, circle, pace, later, rounds, nextDate, change, undo }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Tarry = api
 })(typeof globalThis !== 'undefined' ? globalThis : this)

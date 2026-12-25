@@ -420,6 +420,29 @@
         const told = (m, or) => [el('p', { class: 'big' + (m.bad || (!m.lines.length && m.broken.length) ? ' mv' : '') }, m.lines[0] || (m.broken.length ? names(m.broken, 3) + (m.broken.length > 1 ? ' miss their promises' : ' misses its promise') : or)), m.lines.slice(1, 4).map((l) => el('p', {}, l)),
           m.lines.length && m.broken.length ? el('p', { class: 'mv' }, 'Also breaks the promise on ' + names(m.broken, 3)) : '', m.others.length ? el('p', {}, 'Moves ' + many(m.others.length, 'other task') + ': ' + names(m.others, 4)) : '']
         /* Saves a small change at once. A big one waits for an answer, and so does anything done while one is waiting. What has already happened, such as a task being finished, is never asked about. */
+        /* What a change says about something that comes back: whether there is a next one, and how many. */
+        function comes(c) {
+          const at = (t) => nice(H.num(t.f.due))
+          for (const e of c.events) {
+            const t = c.S.get(e.id), old = S0.get(e.id)
+            if (e.k !== 'task' || !old || t.f.deleted || !(t.f.every || old.f.every)) continue
+            const next = H.later(c.S, t.id)
+            if (H.st(t) === 'done') {
+              const made = c.events.some((x) => next && x.id === next.id)
+              if (made) return 'Comes back ' + at(next) + '.'
+              if (e.f.status && t.f.ends && !next) return 'That was the last one: it was to come back until ' + nice(H.num(t.f.ends)) + '.'
+              if (!e.f.status && 'ends' in e.f && !next) return 'Nothing comes back by that day.'
+            } else if (H.st(old) === 'done' && next && H.st(next) !== 'done') return 'The next one, ' + at(next) + ', is still there as well.'
+            else if ('every' in e.f && !t.f.every) return 'It won\'t come back after this one.'
+            else if (t.f.every && ['every', 'ends', 'due'].some((k) => k in e.f)) {
+              if (!t.f.ends) { if ('every' in e.f || 'ends' in e.f) return 'Comes back ' + H.pace(t.f.every) + '.' } else {
+                const [n, last] = H.rounds(c.S, t, today)
+                return 'Comes back ' + H.pace(t.f.every) + ' until ' + nice(H.num(t.f.ends)) + ': ' + (n ? n + ' more after this one, the last ' + nice(last) : 'this one is the last') + '.'
+              }
+            }
+          }
+          return ''
+        }
         function act(steps, said, src, wait) {
           if (!canEdit()) return false
           try {
@@ -428,7 +451,10 @@
             if (!c.events.length) return true
             const m = tell(c.S, H.forecast(c.S, today), c.events.map((e) => e.id))
             if (!note && (trial || wait || (m.big && !fact))) ask(c, said)
-            else store(c, (!note && m.lines[0] && 'Saved. ' + m.lines[0]) || said || 'Saved')
+            else {
+              const back = note ? '' : comes(c)
+              store(c, back ? (said || 'Saved') + '. ' + back + (m.lines[0] ? ' ' + m.lines[0] : '') : (!note && m.lines[0] && 'Saved. ' + m.lines[0]) || said || 'Saved')
+            }
             return true
           } catch (e) {
             if (!(e instanceof H.Stop)) throw e
@@ -999,7 +1025,7 @@
             el('div', { class: 'f' }, fld('Status', sel('status', H.stages(S).map((s) => [s.id, s.name]))), fld('Owner', sel('owner', [['', 'Nobody'], ...H.live(S, 'person').map((p) => [p.id, label(p)])])), fld('Helping', inp('with', 'text', { value: H.shares(S, H.helpers(S, t)).join('; '), placeholder: 'Lena; Sam 50%' })),
               fld('Promised', inp('due', 'date')), t.f.lead ? fld('Takes, in calendar days', inp('lead', 'number', { min: 1, step: 1 })) : st(t) === 'doing' ? fld('Days of work left', inp('left', 'number', { min: 0.25, step: 'any' })) : fld('Size, in days', inp('days', 'number', { min: 0, step: 'any' })),
               st(t) === 'waiting' ? [fld('Waiting on', inp('waiting_on', 'text')), fld('Expected', inp('until', 'date'))] : fld('Not before', inp('start', 'date')), fld('Priority', sel('prio', [['', 'Normal'], ['high', 'High'], ['low', 'Low']])),
-              st(t) !== 'done' ? [fld('Comes back', sel('every', [['', 'Never'], ...[...new Set(['1d', '1w', '2w', '1m', '3m', ...(f.every ? [f.every] : [])])].map((v) => [v, upper(H.pace(v))])])), f.every ? fld('Last day it can', inp('ends', 'date')) : ''] : ''), H.absent(S, F, t, today).map(([p, n, m]) => el('p', { class: 'dim' }, label(S.get(p)) + ' is there for ' + (n || 'none') + ' of its ' + many(m, 'day') + '. The date doesn\'t move for it.')),
+              st(t) !== 'done' || (f.every && !H.later(S, i)) ? [fld('Repeats', sel('every', [['', 'Never'], ...[...new Set(['1d', '1w', '2w', '1m', '3m', ...(f.every ? [f.every] : [])])].map((v) => [v, upper(H.pace(v))])])), f.every ? fld('Until, if it stops', inp('ends', 'date')) : ''] : ''), H.absent(S, F, t, today).map(([p, n, m]) => el('p', { class: 'dim' }, label(S.get(p)) + ' is there for ' + (n || 'none') + ' of its ' + many(m, 'day') + '. The date doesn\'t move for it.')),
             (f.after || []).some(ok) || ed ? el('h3', {}, 'Waits for') : '', el('ul', {}, (f.after || []).filter(ok).map((j) => el('li', {}, el('span', { style: { flex: '1 1 0', minWidth: 0 } }, link(j), f['gap:' + j] ? el('small', { class: 'dim', style: { display: 'block' } }, 'can start ' + H.gapSays(f['gap:' + j], 'it')) : ''), el('span', { style: { whiteSpace: 'nowrap' } }, when(S.get(j)), ed ? el('button', { 'aria-label': 'Gap after ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: (e) => { const li = e.currentTarget.closest('li'); if (li.querySelector('form')) li.querySelector('form').remove(); else gap(li, j) } }, 'gap') : '', ed ? el('button', { 'aria-label': 'Stop waiting for ' + label(S.get(j)), style: { marginLeft: '12px' }, onclick: () => set('after', waitsFor().filter((x) => x.split(' ')[0] !== j)) }, 'remove') : '')))), ed ? add : '',
             holds.length ? [el('h3', {}, 'Holds up'), el('ul', {}, holds.map((x) => el('li', {}, link(x.id), when(x))))] : '', parts.length ? [el('h3', {}, 'Parts'), el('ul', {}, parts.map((x) => el('li', {}, link(x.id), when(x))))] : '',
             el('h3', {}, 'Notes'), f.notes ? el('p', { style: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, f.notes) : '', el('ul', {}, notes.map((n) => el('li', {}, el('span', { dir: 'auto', style: { whiteSpace: 'pre-wrap' } }, n.f.text || ''), el('small', { class: 'dim', style: { whiteSpace: 'nowrap' } }, (n.f.said_by || signed(n.by)) + ', ' + fmt.format(n.f.said_at ? H.num(n.f.said_at) * 864e5 : Date.parse(n.t.slice(0, 19) + 'Z')).replace(/^\w+, /, ''))))),
@@ -1055,7 +1081,7 @@
         }
         const RULES = `You keep a project plan. Turn what the person says into steps, or answer their question from the plan. Reply with JSON only: {"say": "...", "steps": [...]}.
 Steps: {"do":"task","as":"a","set":{...}} | {"do":"project","as":"p","set":{"name","goal","due"}} | {"do":"person","as":"n","set":{"name"}} | {"do":"set","ref":ID,"set":{...}} | {"do":"done","ref":ID,"set":{"done_at":DATE}} | {"do":"note","on":ID,"text":"..."} | {"do":"delete","ref":ID}.
-Task fields: title, project, section, owner, parent (ids), with (list of who else is on it, as ids, each with a share of the day if they said one: "ID 50%"; replaces the old list; it doesn't make the task shorter), status (todo, doing, waiting, done, or the name of one of the plan's own statuses), due (a date somebody promised), start (not before), days (size in working days; 0 is a milestone), lead (calendar days that pass whoever is there, such as a printer or a permit; instead of days), left (working days of work left, when it is under way), begun (the day it was started or sent off, if that was before today), after (list of every id it waits for; replaces the old list), each with its gap if it has one, as one string: "ID +2d" (starts 2 working days after it ends), "ID +2 calendar days" (drying, curing, a notice period), "ID -3d" (starts 3 working days before it ends), "ID start +5d" (5 working days after it starts), waiting_on, until, prio (high, low), every (1w, 2w, 1m), ends (the last day something with every can come back, for "every Monday until we open"; not until, which is for waiting), notes. Person: name, off ([[from, to], ...] time away; replaces the old list), gone (last day, if they are leaving; work after it needs a new owner). null clears a field.
+Task fields: title, project, section, owner, parent (ids), with (list of who else is on it, as ids, each with a share of the day if they said one: "ID 50%"; replaces the old list; it doesn't make the task shorter), status (todo, doing, waiting, done, or the name of one of the plan's own statuses), due (a date somebody promised), start (not before), days (size in working days; 0 is a milestone), lead (calendar days that pass whoever is there, such as a printer or a permit; instead of days), left (working days of work left, when it is under way), begun (the day it was started or sent off, if that was before today), after (list of every id it waits for; replaces the old list), each with its gap if it has one, as one string: "ID +2d" (starts 2 working days after it ends), "ID +2 calendar days" (drying, curing, a notice period), "ID -3d" (starts 3 working days before it ends), "ID start +5d" (5 working days after it starts), waiting_on, until, prio (high, low), every (1w, 2w, 1m), ends (the last day something with every can come back, for "every Monday until we open"; always a date, so for "six times" work out the day of the sixth; not until, which is for waiting), notes. Person: name, off ([[from, to], ...] time away; replaces the old list), gone (last day, if they are leaving; work after it needs a new owner). null clears a field.
 Refer to things made earlier in the list as "$a". Dates are YYYY-MM-DD. Use only ids from the plan.
 - "It needs three more days" is left: 3. "It slipped a week" on something not started is a later start, not a new due. Change due only when they say the promise itself changed.
 - Never invent a size, date, owner or link. If you had to guess one, say so in "say". If you can't tell which task they mean, ask in "say" and give no steps.

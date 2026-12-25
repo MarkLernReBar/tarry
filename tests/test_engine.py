@@ -168,7 +168,7 @@ class Changes(unittest.TestCase):
                 day += R.choice([0, 0, 1, 5, 20])
                 d, i, r, done = lambda a=-20, b=20: T.iso(day + R.randrange(a, b)), R.choice(ids), R.random(), True
                 f = R.choice([{"status": R.choice(T.STATUS)}, {"waiting_on": "x", "until": d()}, {"until": d()}, {"left": R.choice([1, 2.5])}, {"start": d()}, {"due": d()}, {"after": [R.choice(ids)]}, {"after": None}, {"parent": R.choice(ids)}, {"parent": None},
-                              {"done_at": d(-9, 2)}, {"days": None}, {"owner": "p_1"}, {"ends": d(-5, 60)}, {"every": R.choice(["1w", "1m", None])}, {"every": "1w", "ends": d(0, 30)}, {"every": "1w", "until": d()}, {"left": None}, {"status": "doing", "start": d()}, {"status": "done", "done_at": d(-9, 2)}])
+                              {"done_at": d(-9, 2)}, {"days": None}, {"owner": "p_1"}, {"ends": d(-5, 60)}, {"every": R.choice(["1w", "1m", None])}, {"every": "1w", "ends": d(0, 30)}, {"every": "1w", "until": d()}, {"every": "1w"}, {"ends": "2027-03-31"}, {"left": None}, {"status": "doing", "start": d()}, {"status": "done", "done_at": d(-9, 2)}])
                 s = {"do": "undo", "n": R.randrange(50)} if r < .25 else {"do": "done", "ref": i} if r < .45 else {"do": "delete", "ref": i} if r < .5 else {"do": "set", "ref": i, "set": f}
                 steps.append([day, s])
                 P = Memory(events, day)

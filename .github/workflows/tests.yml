@@ -39,3 +39,4 @@ jobs:
       - run: node tests/test_page_check.js
       - run: node tests/test_page_news.js
       - run: node tests/test_page_helpers.js
+      - run: node tests/test_page_repeat.js
